@@ -82,10 +82,6 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 .strength-bar{height:3px;border-radius:2px;background:var(--surface3);margin-top:6px;margin-bottom:14px;overflow:hidden}
 .strength-fill{height:100%;border-radius:2px;transition:width .3s,background .3s;width:0}
 
-.api-row{display:flex;gap:8px;margin-bottom:14px}
-.api-row .auth-input{margin-bottom:0;flex:1}
-.api-test-btn{padding:0 14px;background:var(--surface3);border:0.5px solid var(--border2);border-radius:7px;color:var(--text);font-family:var(--mono);font-size:11px;cursor:pointer;white-space:nowrap;flex-shrink:0}
-.api-test-btn:hover{border-color:var(--border3)}
 
 /* ── SIDEBAR ────────────────────────────────── */
 .sidebar{background:var(--surface);border-right:0.5px solid var(--border2);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
@@ -278,13 +274,6 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
     <div class="auth-heading">Sign In</div>
     <div class="auth-subheading">Enter your credentials to access the dashboard</div>
 
-    <label class="auth-label">API Server URL</label>
-    <div class="api-row">
-      <input class="auth-input" id="apiUrl" value="" placeholder="https://your-api.example.com">
-      <button class="api-test-btn" onclick="testApi()">Test</button>
-    </div>
-    <div class="auth-error" id="apiErr">Cannot reach API. Is the server running?</div>
-
     <label class="auth-label">Email Address</label>
     <input class="auth-input" id="loginEmail" type="email" placeholder="analyst@bank.com">
 
@@ -411,7 +400,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
           <div class="metric-card mc-blue"><div class="metric-label">Total Transactions</div><div class="metric-val mv-blue" id="m-total">—</div><div class="metric-sub" id="m-total-sub">Loading…</div></div>
           <div class="metric-card mc-red"><div class="metric-label">Fraud Detected</div><div class="metric-val mv-red" id="m-fraud">—</div><div class="metric-sub" id="m-fraud-sub">Loading…</div></div>
           <div class="metric-card mc-amber"><div class="metric-label">Fraud Rate</div><div class="metric-val mv-amber" id="m-rate">—</div><div class="metric-sub" id="m-rate-sub">Loading…</div></div>
-          <div class="metric-card mc-green"><div class="metric-label">Amount Blocked</div><div class="metric-val mv-green" id="m-blocked">—</div><div class="metric-sub">Fraud prevented today</div></div>
+          <div class="metric-card mc-green"><div class="metric-label">Amount Blocked</div><div class="metric-val mv-green" id="m-blocked">—</div><div class="metric-sub">Fraud prevented, all time</div></div>
         </div>
         <div class="grid3">
           <div class="panel">
@@ -433,7 +422,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><div class="panel-title">Hourly Activity — Today</div></div>
+          <div class="panel-head"><div class="panel-title">Activity by Hour (UTC) — All Time</div></div>
           <div class="panel-body"><div style="position:relative;width:100%;height:180px"><canvas id="hourlyChart"></canvas></div></div>
         </div>
       </div>
@@ -611,9 +600,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
   </div><!-- /main -->
 </div><!-- /app -->
 
+<script src="config.js"></script>
 <script>
 // ── State ─────────────────────────────────────
-let API = window.location.origin;
+// Backend address, set per environment by config.js
+const API = ((window.APP_CONFIG && window.APP_CONFIG.API_URL) || '').replace(/\/+$/, '');
 let authToken = localStorage.getItem('fg_token') || null;
 let currentUser = JSON.parse(localStorage.getItem('fg_user') || 'null');
 let historyFilter = 'all';
@@ -624,10 +615,11 @@ const $ = id => document.getElementById(id);
 const fmt = n => n >= 1e6 ? `$${(n/1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n/1e3).toFixed(1)}K` : `$${n.toFixed(0)}`;
 
 async function apiFetch(path, opts = {}) {
+  if (!API) throw new Error('The API URL is not configured');
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
   if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
   const r = await fetch(API + path, { ...opts, headers });
-  if (r.status === 401) { doLogout(); throw new Error('Session expired'); }
+  if (r.status === 401 && path !== '/api/auth/login') { doLogout(); throw new Error('Session expired'); }
   if (!r.ok) {
     const err = await r.json().catch(() => ({}));
     throw new Error(err.detail || `HTTP ${r.status}`);
@@ -680,25 +672,9 @@ function showLogin() {
   hideError('loginErr');
 }
 
-// ── Test API connection ───────────────────────
-async function testApi() {
-  API = $('apiUrl').value.replace(/\/+$/, '');
-  try {
-    await fetch(API + '/api/health');
-    const el = $('apiErr');
-    el.style.color = 'var(--green)';
-    el.textContent = '✓ API is reachable!';
-    el.classList.add('show');
-  } catch {
-    showError('apiErr', '✗ Cannot reach API. Is the server running?');
-  }
-}
-
 // ── LOGIN ─────────────────────────────────────
 async function doLogin() {
   hideError('loginErr');
-  hideError('apiErr');
-  API = $('apiUrl').value.replace(/\/+$/, '');
 
   const email = $('loginEmail').value.trim();
   const pass  = $('loginPass').value;
@@ -810,8 +786,7 @@ function doLogout() {
   $('userRoleLabel').textContent = 'FRAUD ANALYST';
 
   // Clear error messages
-  $('loginErr').style.display = 'none';
-  $('apiErr').style.display   = 'none';
+  hideError('loginErr');
 
   // Show login page
   $('signupPage').classList.add('hidden');
@@ -829,7 +804,7 @@ function enterApp() {
       .split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
     $('userAvatar').textContent = initials;
     $('userName').textContent   = currentUser.full_name || currentUser.username;
-    $('userRoleLabel').textContent = currentUser.role === 'admin' ? 'ADMINISTRATOR' : 'CC CC FRAUD ANALYST';
+    $('userRoleLabel').textContent = currentUser.role === 'admin' ? 'ADMINISTRATOR' : 'CC FRAUD ANALYST';
 
     // Show admin nav items
     if (currentUser.role === 'admin') {
@@ -845,9 +820,7 @@ function enterApp() {
 
 // ── Auto-login if token saved ─────────────────
 window.addEventListener('load', () => {
-  $('apiUrl').value = API;
   if (authToken && currentUser) {
-    API = localStorage.getItem('fg_api') || window.location.origin;
     enterApp();
   }
 });

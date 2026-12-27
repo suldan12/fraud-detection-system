@@ -8,6 +8,7 @@ Handles:
 """
 
 import os
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -17,8 +18,11 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 
-# ── Secret key (change this in production!) ──
-SECRET_KEY = os.getenv("SECRET_KEY", "fraudguard-secret-key-change-in-production-2024")
+# ── Secret key that signs login tokens ──
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(48)
+    print("⚠️  SECRET_KEY not set: logins will not survive a restart")
 ALGORITHM  = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 8 hours
 
