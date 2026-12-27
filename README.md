@@ -126,6 +126,17 @@ Production builds fail without it; preview builds succeed but cannot sign in.
 
 ---
 
+## Tests
+
+`tests/test_api.py` runs the API against a throwaway MySQL database, which it creates and
+drops. Never point it at production.
+
+```bash
+TEST_MYSQL_HOST=127.0.0.1 TEST_MYSQL_PASSWORD=... python -m unittest discover tests -v
+```
+
+---
+
 ## Methodology (Thesis Chapter 3)
 
 ### Data Pre-processing (Section 3.2)
@@ -288,4 +299,4 @@ Response:
 - `/api/model/metrics` returns the full confusion matrix, feature importances,
   and the comparison table across all five models
 - The training script prints a comparison table that matches thesis Table 5.3
-- For a production system: replace in-memory transaction log with MySQL/PostgreSQL
+- Transaction history is stored in the MySQL `transactions` table

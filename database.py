@@ -8,7 +8,9 @@ Handles:
   - Users table creation
   - CRUD operations for users
 """
+import json
 import os
+from datetime import timezone
 from dotenv import load_dotenv
 import pymysql
 import pymysql.cursors
@@ -49,14 +51,23 @@ def db_config() -> dict:
     }
 
 
-def get_connection():
-    """Get a new MySQL connection."""
+_schema_ready = False
+
+
+def _connect():
     return pymysql.connect(**db_config())
+
+
+def get_connection():
+    """Get a new MySQL connection, creating the tables first if needed."""
+    if not _schema_ready:
+        init_db()
+    return _connect()
 
 
 def ping() -> bool:
     try:
-        get_connection().close()
+        _connect().close()
         return True
     except (DatabaseNotConfigured, pymysql.MySQLError):
         return False
@@ -66,8 +77,9 @@ def init_db():
     """
     Create the database and users table if they don't exist.
     Also creates a default admin account.
-    Run this once on startup.
+    Runs on startup, or on first use if that failed.
     """
+    global _schema_ready
     # First connect without database to create it if needed
     cfg = db_config()
     db_name = cfg.pop("database")
@@ -83,7 +95,7 @@ def init_db():
 
     # Now connect to the database and create the table
     #  hello = hash_password("123455678")
-    conn = get_connection()
+    conn = _connect()
     try:
 
         with conn.cursor() as cur:
@@ -98,6 +110,22 @@ def init_db():
                     is_active     TINYINT(1) NOT NULL DEFAULT 1,
                     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     last_login    DATETIME
+                )
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS transactions (
+                    seq           BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    txn_id        VARCHAR(20)  NOT NULL UNIQUE,
+                    created_at    DATETIME(6)  NOT NULL,
+                    amount        DOUBLE       NOT NULL,
+                    risk_score    DOUBLE       NOT NULL,
+                    is_fraud      TINYINT(1)   NOT NULL,
+                    status        ENUM('normal','review','fraud') NOT NULL,
+                    card          VARCHAR(64)  NOT NULL,
+                    reasons       JSON         NOT NULL,
+                    model_version VARCHAR(20)  NOT NULL,
+                    INDEX idx_status (status),
+                    INDEX idx_risk (risk_score)
                 )
             """)
             # Create default admin if no admin exists
@@ -122,9 +150,102 @@ def init_db():
                 else:
                     print("⚠️  No admin created: set ADMIN_PASSWORD and restart")
         conn.commit()
+        _schema_ready = True
         print("✅ Database initialized successfully")
     finally:
         conn.close()
+
+
+# ── Transaction history ────────────────────────────────────
+
+def _to_record(row: dict) -> dict:
+    return {
+        "id":            row["txn_id"],
+        "timestamp":     row["created_at"].replace(tzinfo=timezone.utc).isoformat(),
+        "amount":        row["amount"],
+        "risk_score":    row["risk_score"],
+        "is_fraud":      bool(row["is_fraud"]),
+        "status":        row["status"],
+        "card":          row["card"],
+        "reasons":       json.loads(row["reasons"]),
+        "model_version": row["model_version"],
+    }
+
+
+def save_transactions(records: list[dict]) -> None:
+    """Store predictions, all or none. created_at is a naive UTC datetime."""
+    if not records:
+        return
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.executemany("""
+                INSERT INTO transactions (txn_id, created_at, amount, risk_score,
+                    is_fraud, status, card, reasons, model_version)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, [(r["id"], r["created_at"], r["amount"], r["risk_score"], r["is_fraud"],
+                   r["status"], r["card"], json.dumps(r["reasons"]), r["model_version"])
+                  for r in records])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_transactions(status: str | None, search: str | None, limit: int, offset: int):
+    """Return (total matching, one page of records), newest first."""
+    where, args = [], []
+    if status:
+        where.append("status = %s")
+        args.append(status)
+    if search:
+        like = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append("(txn_id LIKE %s OR card LIKE %s)")
+        args += [like, like]
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS c FROM transactions" + clause, args)
+            total = cur.fetchone()["c"]
+            cur.execute("SELECT * FROM transactions" + clause + " ORDER BY seq DESC LIMIT %s OFFSET %s",
+                        args + [limit, offset])
+            return total, [_to_record(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def transaction_stats() -> dict:
+    """Totals over the whole history, hours in UTC, and the riskiest alerts."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(is_fraud), 0) AS fraud,
+                       COALESCE(SUM(status = 'review'), 0) AS review,
+                       COALESCE(SUM(IF(is_fraud, amount, 0)), 0) AS blocked
+                FROM transactions
+            """)
+            totals = cur.fetchone()
+            cur.execute("""
+                SELECT HOUR(created_at) AS hour, SUM(NOT is_fraud) AS normal, SUM(is_fraud) AS fraud
+                FROM transactions GROUP BY HOUR(created_at)
+            """)
+            hourly = {r["hour"]: {"normal": int(r["normal"]), "fraud": int(r["fraud"])}
+                      for r in cur.fetchall()}
+            cur.execute("SELECT * FROM transactions WHERE risk_score >= 70 "
+                        "ORDER BY risk_score DESC, seq DESC LIMIT 5")
+            alerts = [_to_record(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    return {
+        "total": int(totals["total"]),
+        "fraud": int(totals["fraud"]),
+        "review": int(totals["review"]),
+        "blocked": float(totals["blocked"]),
+        "hourly": hourly,
+        "alerts": alerts,
+    }
 
 
 # ── User CRUD ──────────────────────────────────────────────

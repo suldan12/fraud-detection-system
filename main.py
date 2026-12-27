@@ -21,8 +21,8 @@ Run:
 """
 
 
-import os, uuid, math, random, hashlib, json
-from datetime import datetime, timedelta
+import os, re, uuid, math, hashlib, json
+from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
@@ -39,7 +39,10 @@ load_dotenv()  # before the imports below read the environment
 
 from auth import get_current_user, TokenData
 from auth_routes import router as auth_router
-from database import init_db, ping, DatabaseNotConfigured
+from database import (
+    init_db, ping, DatabaseNotConfigured,
+    save_transactions, list_transactions, transaction_stats,
+)
 
 # ─────────────────────────────────────────────
 # Load model artifacts
@@ -58,58 +61,6 @@ scaler  = joblib.load(SCALER_PATH)
 metrics = joblib.load(METRICS_PATH)
 
 FEATURE_COLS: list[str] = metrics["feature_columns"]
-
-# ─────────────────────────────────────────────
-# In-memory transaction log (last 500)
-# ─────────────────────────────────────────────
-MAX_LOG = 500
-transaction_log: list[dict] = []
-
-
-def _seed_log():
-    """Populate with 30 realistic seed transactions on startup."""
-    base_time = datetime.now() - timedelta(hours=8)
-    for i in range(30):
-        is_fraud = random.random() < 0.12
-        amount = (
-            round(random.uniform(200, 15000), 2)
-            if is_fraud
-            else round(random.uniform(5, 800), 2)
-        )
-        score = (
-            round(random.uniform(72, 99), 1)
-            if is_fraud
-            else round(random.uniform(1, 25), 1)
-        )
-        transaction_log.append({
-            "id": f"TXN-{50000 - i:05d}",
-            "timestamp": (base_time + timedelta(minutes=i * 17)).isoformat(),
-            "amount": amount,
-            "risk_score": score,
-            "is_fraud": is_fraud,
-            "status": "fraud" if is_fraud else ("review" if score > 50 else "normal"),
-            "card": f"CARD-{random.randint(1000,9999)}-****-{random.randint(1000,9999)}",
-            "reasons": _explain(score, amount, is_fraud),
-        })
-
-
-def _explain(score: float, amount: float, is_fraud: bool) -> list[dict]:
-    reasons = []
-    if amount > 5000:
-        reasons.append({"flag": True,  "text": "Unusually high transaction amount"})
-    else:
-        reasons.append({"flag": False, "text": "Amount within normal range"})
-    if is_fraud:
-        reasons.append({"flag": True,  "text": "V14 feature far from baseline (location anomaly)"})
-        reasons.append({"flag": True,  "text": "V17 indicates abnormal velocity pattern"})
-    else:
-        reasons.append({"flag": False, "text": "Transaction pattern matches user history"})
-    if score > 80:
-        reasons.append({"flag": True,  "text": "Pattern matches known fraud cases"})
-    return reasons
-
-
-_seed_log()
 
 # ─────────────────────────────────────────────
 # FastAPI app
@@ -281,29 +232,45 @@ def _derive_transaction_from_card(card_number: str, amount: float) -> Transactio
     )
 
 
+def _safe_card(card_id: Optional[str]) -> str:
+    """What gets stored and shown: never a full card number or markup."""
+    text = re.sub(r"[^A-Za-z0-9 *_-]", "", card_id or "")
+    digits = re.sub(r"[ _-]", "", text)
+    if re.search(r"\d{13,}", digits):
+        digits = re.sub(r"\D", "", digits)
+        text = f"{digits[:4]}-****-{digits[-4:]}"
+    return text[:64] or "CARD-****-****-****"
+
+
 def _predict_one(tx: TransactionInput) -> dict:
+    """Score one transaction. The caller saves the record."""
     vec = _build_feature_vector(tx)
     vec_scaled = scaler.transform(vec)
     proba    = model.predict_proba(vec_scaled)[0][1]
     is_fraud = bool(proba >= 0.5)
-    score    = round(proba * 100, 1)
+    score    = float(round(proba * 100, 1))
     status   = "fraud" if is_fraud else ("review" if score >= 40 else "normal")
     reasons  = _generate_reasons(tx, score)
-    tx_record = {
-        "id":        f"TXN-{uuid.uuid4().hex[:8].upper()}",
-        "timestamp": datetime.now().isoformat(),
+    now      = datetime.now(timezone.utc)
+    return {
+        "id":        f"TXN-{uuid.uuid4().hex[:12].upper()}",
+        "timestamp": now.isoformat(),
+        "created_at": now.replace(tzinfo=None),
         "amount":    round(tx.Amount, 2),
         "risk_score": score,
         "is_fraud":   is_fraud,
         "status":     status,
-        "card":       tx.card_id or "CARD-****-****-****",
+        "card":       _safe_card(tx.card_id),
         "reasons":    reasons,
         "model_version": "2.4.0",
     }
-    transaction_log.insert(0, tx_record)
-    if len(transaction_log) > MAX_LOG:
-        transaction_log.pop()
-    return tx_record
+
+
+def _save(records: list[dict]) -> list[dict]:
+    save_transactions(records)
+    for r in records:
+        del r["created_at"]
+    return records
 
 
 # ─────────────────────────────────────────────
@@ -335,21 +302,20 @@ def health():
         "status": "ok",
         "model_loaded": True,
         "database": "ok" if ping() else "unavailable",
-        "transactions_logged": len(transaction_log),
         "timestamp": datetime.now().isoformat(),
     }
 
 
 @app.post("/api/predict")
-async def predict(
+def predict(
     tx: TransactionInput,
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
-    return _predict_one(tx)
+    return _save([_predict_one(tx)])[0]
 
 
 @app.post("/api/predict/card")
-async def predict_by_card(
+def predict_by_card(
     data: CardCheckInput,
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
@@ -360,79 +326,57 @@ async def predict_by_card(
     model used everywhere else in the system.
     """
     tx = _derive_transaction_from_card(data.card_number, data.amount)
-    return _predict_one(tx)
+    return _save([_predict_one(tx)])[0]
 
 
 @app.post("/api/predict/batch")
-async def predict_batch(
+def predict_batch(
     batch: BatchInput,
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
     if len(batch.transactions) > 100:
         raise HTTPException(status_code=400, detail="Max 100 transactions per batch.")
-    results = [_predict_one(tx) for tx in batch.transactions]
+    results = _save([_predict_one(tx) for tx in batch.transactions])
     fraud_count = sum(1 for r in results if r["is_fraud"])
     return {
         "total": len(results),
         "fraud_detected": fraud_count,
-        "fraud_rate": round(fraud_count / len(results) * 100, 2),
+        "fraud_rate": round(fraud_count / len(results) * 100, 2) if results else 0,
         "results": results,
     }
 
 
 @app.get("/api/transactions")
-async def get_transactions(
+def get_transactions(
     status: Optional[str] = Query(None),
     limit:  int           = Query(50, ge=1, le=500),
     offset: int           = Query(0, ge=0),
     search: Optional[str] = Query(None),
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
-    rows = transaction_log
-    if status and status in ("fraud", "normal", "review"):
-        rows = [r for r in rows if r["status"] == status]
-    if search:
-        q = search.lower()
-        rows = [r for r in rows if q in r["id"].lower() or q in r["card"].lower()]
-    total = len(rows)
-    page  = rows[offset: offset + limit]
+    if status not in ("fraud", "normal", "review"):
+        status = None
+    total, page = list_transactions(status, search, limit, offset)
     return {"total": total, "offset": offset, "limit": limit, "transactions": page}
 
 
 @app.get("/api/stats")
-async def get_stats(
+def get_stats(
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
-    total   = len(transaction_log)
-    frauds  = [t for t in transaction_log if t["is_fraud"]]
-    reviews = [t for t in transaction_log if t["status"] == "review"]
-    fraud_count  = len(frauds)
-    fraud_rate   = round(fraud_count / total * 100, 2) if total else 0
-    amount_saved = round(sum(t["amount"] for t in frauds), 2)
-    hourly = {}
-    for t in transaction_log:
-        try:
-            hour = datetime.fromisoformat(t["timestamp"]).hour
-        except Exception:
-            hour = 0
-        hourly.setdefault(hour, {"normal": 0, "fraud": 0})
-        if t["is_fraud"]:
-            hourly[hour]["fraud"] += 1
-        else:
-            hourly[hour]["normal"] += 1
-    hourly_list = [{"hour": h, **hourly.get(h, {"normal": 0, "fraud": 0})} for h in range(24)]
-    top_alerts  = sorted(
-        [t for t in transaction_log if t["risk_score"] >= 70],
-        key=lambda x: x["risk_score"], reverse=True
-    )[:5]
+    stats = transaction_stats()
+    total = stats["total"]
+    hourly_list = [
+        {"hour": h, **stats["hourly"].get(h, {"normal": 0, "fraud": 0})} for h in range(24)
+    ]
     return {
         "total_transactions": total,
-        "fraud_detected":     fraud_count,
-        "fraud_rate":         fraud_rate,
-        "under_review":       len(reviews),
-        "amount_blocked":     amount_saved,
+        "fraud_detected":     stats["fraud"],
+        "fraud_rate":         round(stats["fraud"] / total * 100, 2) if total else 0,
+        "under_review":       stats["review"],
+        "amount_blocked":     round(stats["blocked"], 2),
         "hourly_breakdown":   hourly_list,
-        "top_alerts":         top_alerts,
+        "top_alerts":         stats["alerts"],
         "model_metrics": {
             "accuracy":  metrics["accuracy"],
             "precision": metrics["precision"],
