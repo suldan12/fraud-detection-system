@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field, field_validator
 
 load_dotenv()  # before the imports below read the environment
 
-from auth import get_current_user, TokenData
+from auth import get_current_user, secret_key, SecretKeyNotConfigured, TokenData
 from auth_routes import router as auth_router
 from database import (
     init_db, ping, DatabaseNotConfigured,
@@ -88,6 +88,12 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(SecretKeyNotConfigured)
+async def auth_unavailable(request, exc):
+    print(f"⚠️  {exc}")
+    return JSONResponse(status_code=503, content={"detail": "Sign-in is not configured"})
+
+
 @app.exception_handler(DatabaseNotConfigured)
 @app.exception_handler(pymysql.err.OperationalError)
 async def database_unavailable(request, exc):
@@ -100,6 +106,10 @@ app.include_router(auth_router)
 # ── Initialize database on startup ──
 @app.on_event("startup")
 async def startup_event():
+    try:
+        secret_key()
+    except SecretKeyNotConfigured as e:
+        print(f"⚠️  Sign-in disabled. {e}")
     try:
         init_db()
         print("✅ Auth database ready")
@@ -266,8 +276,8 @@ def _predict_one(tx: TransactionInput) -> dict:
     }
 
 
-def _save(records: list[dict]) -> list[dict]:
-    save_transactions(records)
+def _save(records: list[dict], user: TokenData) -> list[dict]:
+    save_transactions(records, user.id)
     for r in records:
         del r["created_at"]
     return records
@@ -298,10 +308,16 @@ async def frontend_config():
 @app.get("/api/health")
 def health():
     """Public health check — no auth required."""
+    try:
+        secret_key()
+        auth_state = "ok"
+    except SecretKeyNotConfigured:
+        auth_state = "not configured"
     return {
         "status": "ok",
         "model_loaded": True,
         "database": "ok" if ping() else "unavailable",
+        "auth": auth_state,
         "timestamp": datetime.now().isoformat(),
     }
 
@@ -311,7 +327,7 @@ def predict(
     tx: TransactionInput,
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
-    return _save([_predict_one(tx)])[0]
+    return _save([_predict_one(tx)], current_user)[0]
 
 
 @app.post("/api/predict/card")
@@ -326,7 +342,7 @@ def predict_by_card(
     model used everywhere else in the system.
     """
     tx = _derive_transaction_from_card(data.card_number, data.amount)
-    return _save([_predict_one(tx)])[0]
+    return _save([_predict_one(tx)], current_user)[0]
 
 
 @app.post("/api/predict/batch")
@@ -336,7 +352,7 @@ def predict_batch(
 ):
     if len(batch.transactions) > 100:
         raise HTTPException(status_code=400, detail="Max 100 transactions per batch.")
-    results = _save([_predict_one(tx) for tx in batch.transactions])
+    results = _save([_predict_one(tx) for tx in batch.transactions], current_user)
     fraud_count = sum(1 for r in results if r["is_fraud"])
     return {
         "total": len(results),
@@ -356,7 +372,7 @@ def get_transactions(
 ):
     if status not in ("fraud", "normal", "review"):
         status = None
-    total, page = list_transactions(status, search, limit, offset)
+    total, page = list_transactions(current_user, status, search, limit, offset)
     return {"total": total, "offset": offset, "limit": limit, "transactions": page}
 
 
@@ -364,7 +380,7 @@ def get_transactions(
 def get_stats(
     current_user: TokenData = Depends(get_current_user),   # 🔒 JWT required
 ):
-    stats = transaction_stats()
+    stats = transaction_stats(current_user)
     total = stats["total"]
     hourly_list = [
         {"hour": h, **stats["hourly"].get(h, {"normal": 0, "fraud": 0})} for h in range(24)

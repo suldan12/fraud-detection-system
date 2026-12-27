@@ -114,7 +114,7 @@ Railway backend variables (`MySQL` is the database service's name):
 | `MYSQLUSER` | `${{MySQL.MYSQLUSER}}` |
 | `MYSQLPASSWORD` | `${{MySQL.MYSQLPASSWORD}}` |
 | `MYSQLDATABASE` | `${{MySQL.MYSQLDATABASE}}` |
-| `SECRET_KEY` | a long random string |
+| `SECRET_KEY` | required: a random value of 32+ characters, kept the same across deploys |
 | `ADMIN_PASSWORD` | password for the first admin |
 | `ALLOWED_ORIGINS` | `https://your-app.vercel.app` |
 
@@ -129,7 +129,8 @@ Production builds fail without it; preview builds succeed but cannot sign in.
 ## Tests
 
 `tests/test_api.py` runs the API against a throwaway MySQL database, which it creates and
-drops. Never point it at production.
+drops. Never point it at production. The browser tests also need
+`pip install -r requirements-dev.txt && python -m playwright install --with-deps chromium`.
 
 ```bash
 TEST_MYSQL_HOST=127.0.0.1 TEST_MYSQL_PASSWORD=... python -m unittest discover tests -v
@@ -299,4 +300,5 @@ Response:
 - `/api/model/metrics` returns the full confusion matrix, feature importances,
   and the comparison table across all five models
 - The training script prints a comparison table that matches thesis Table 5.3
-- Transaction history is stored in the MySQL `transactions` table
+- Transaction history is stored in the MySQL `transactions` table. Users see their own
+  records and statistics; admins see everyone's

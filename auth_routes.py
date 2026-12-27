@@ -16,7 +16,7 @@ from auth import (
     get_current_user, require_admin, TokenData
 )
 from database import (
-    get_user_by_email, get_user_by_username,
+    get_user_by_email,
     create_user, update_last_login,
     get_all_users, email_exists, username_exists,
     get_user_by_id, count_active_admins,
@@ -149,7 +149,7 @@ async def login(data: LoginRequest):
 
     update_last_login(user["id"])
 
-    token = create_access_token({"sub": user["username"], "role": user["role"]})
+    token = create_access_token({"sub": str(user["id"])})
 
     # Convert datetime objects for JSON serialization
     created = user["created_at"]
@@ -173,7 +173,7 @@ async def login(data: LoginRequest):
 @router.get("/me")
 async def get_me(current_user: TokenData = Depends(get_current_user)):
     """Get the currently logged-in user's profile."""
-    user = get_user_by_username(current_user.username)
+    user = get_user_by_id(current_user.id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
