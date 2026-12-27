@@ -611,6 +611,9 @@ let historyFilter = 'all';
 let charts = {};
 
 // ── Helpers ───────────────────────────────────
+// Anything that did not come from this file goes through esc() before innerHTML
+const esc = v => String(v ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
 const fmt = n => n >= 1e6 ? `$${(n/1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n/1e3).toFixed(1)}K` : `$${n.toFixed(0)}`;
 
@@ -758,39 +761,10 @@ async function doSignup() {
 
 // ── LOGOUT ────────────────────────────────────
 function doLogout() {
-  // Clear all auth data
-  authToken   = null;
-  currentRole = 'user';
-  myUsername  = null;
-  allUsers    = [];
-
-  // Clear localStorage
+  // A reload drops everything the last account loaded: tables, charts, timers
   localStorage.removeItem('fg_token');
   localStorage.removeItem('fg_user');
-
-  // Hide main app
-  $('appShell').style.display = 'none';
-
-  // Reset navigation to dashboard
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  const dash = document.getElementById('page-dashboard');
-  if (dash) dash.classList.add('active');
-
-  // Hide admin menu items (uses class admin-only)
-  document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'none');
-
-  // Reset sidebar user info
-  $('userAvatar').textContent    = '?';
-  $('userName').textContent      = 'Analyst';
-  $('userRoleLabel').textContent = 'FRAUD ANALYST';
-
-  // Clear error messages
-  hideError('loginErr');
-
-  // Show login page
-  $('signupPage').classList.add('hidden');
-  $('loginPage').classList.remove('hidden');
+  location.reload();
 }
 
 // ── ENTER APP ─────────────────────────────────
@@ -890,8 +864,8 @@ async function loadDashboard() {
           return `<div class="alert-row ${hi?'high':'med'}">
             <div class="alert-icon ${hi?'ai-high':'ai-med'}"><i class="ti ti-${hi?'alert-triangle':'eye'}"></i></div>
             <div class="alert-info">
-              <div class="alert-title">${a.reasons?.[0]?.text || 'Suspicious transaction'}</div>
-              <div class="alert-meta">${a.id} · $${a.amount.toLocaleString()} · ${new Date(a.timestamp).toLocaleTimeString()}</div>
+              <div class="alert-title">${esc(a.reasons?.[0]?.text || 'Suspicious transaction')}</div>
+              <div class="alert-meta">${esc(a.id)} · $${a.amount.toLocaleString()} · ${new Date(a.timestamp).toLocaleTimeString()}</div>
             </div>
             <div class="alert-score" style="color:${hi?'var(--red)':'var(--amber)'}">${a.risk_score}%</div>
           </div>`;
@@ -955,7 +929,7 @@ function renderPredictionResult(r, modelLabel) {
     <div class="verdict ${vClass}">
       <div class="verdict-icon">${icon}</div>
       <div class="verdict-label ${lClass}">${label}</div>
-      <div class="verdict-id">${r.id} · ${r.card}</div>
+      <div class="verdict-id">${esc(r.id)} · ${esc(r.card)}</div>
     </div>
     <div class="score-row">
       <div class="score-num" style="color:${scoreColor}">${score}%</div>
@@ -968,7 +942,7 @@ function renderPredictionResult(r, modelLabel) {
     <div>
       <div style="font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.1em;margin-bottom:8px;text-transform:uppercase">Analysis Reasons</div>
       <div class="reasons-list">${(r.reasons||[]).map(re =>
-        `<div class="reason-item"><i class="ti ti-${re.flag?'alert-circle ri-flag':'circle-check ri-ok'}"></i>${re.text}</div>`
+        `<div class="reason-item"><i class="ti ti-${re.flag?'alert-circle ri-flag':'circle-check ri-ok'}"></i>${esc(re.text)}</div>`
       ).join('')}</div>
     </div>`;
   setApiStatus(true);
@@ -978,7 +952,7 @@ function renderPredictionError(e) {
   setApiStatus(false);
   $('resultPlaceholder').style.display = 'none';
   $('resultContent').style.display = 'flex';
-  $('resultContent').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px;text-align:center"><i class="ti ti-wifi-off" style="font-size:32px;display:block;margin-bottom:10px"></i>Error: ${e.message}</div>`;
+  $('resultContent').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px;text-align:center"><i class="ti ti-wifi-off" style="font-size:32px;display:block;margin-bottom:10px"></i>Error: ${esc(e.message)}</div>`;
 }
 
 async function runCardCheck() {
@@ -1047,12 +1021,12 @@ async function loadHistory() {
       const col = t.status==='fraud'?'var(--red)':t.status==='review'?'var(--amber)':'var(--green)';
       const bc  = t.status==='fraud'?'b-fraud':t.status==='review'?'b-review':'b-normal';
       return `<tr>
-        <td style="font-family:var(--mono);color:var(--blue)">${t.id}</td>
+        <td style="font-family:var(--mono);color:var(--blue)">${esc(t.id)}</td>
         <td style="font-family:var(--mono);color:var(--muted);font-size:10px">${new Date(t.timestamp).toLocaleString()}</td>
         <td style="font-family:var(--mono);font-weight:600">$${t.amount.toLocaleString()}</td>
         <td><div class="risk-bar"><div class="rb-track"><div class="rb-fill" style="width:${t.risk_score}%;background:${col}"></div></div><span style="font-family:var(--mono);font-size:11px;color:${col}">${t.risk_score}%</span></div></td>
-        <td style="font-family:var(--mono);font-size:10px;color:var(--muted)">${t.card}</td>
-        <td><span class="badge ${bc}">${t.status.toUpperCase()}</span></td>
+        <td style="font-family:var(--mono);font-size:10px;color:var(--muted)">${esc(t.card)}</td>
+        <td><span class="badge ${bc}">${esc(t.status.toUpperCase())}</span></td>
       </tr>`;
     }).join('') || '<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);font-family:var(--mono);font-size:12px">No transactions found</td></tr>';
   } catch(e) { setApiStatus(false); }
@@ -1107,7 +1081,7 @@ async function loadAnalytics() {
     });
     const topFraud = txs.filter(t=>t.is_fraud).sort((a,b)=>b.amount-a.amount).slice(0,5);
     $('topAmounts').innerHTML = topFraud.length
-      ? topFraud.map(t=>`<div class="alert-row high"><div class="alert-icon ai-high"><i class="ti ti-currency-dollar"></i></div><div class="alert-info"><div class="alert-title">${t.id}</div><div class="alert-meta">${t.card}</div></div><div class="alert-score">$${t.amount.toLocaleString()}</div></div>`).join('')
+      ? topFraud.map(t=>`<div class="alert-row high"><div class="alert-icon ai-high"><i class="ti ti-currency-dollar"></i></div><div class="alert-info"><div class="alert-title">${esc(t.id)}</div><div class="alert-meta">${esc(t.card)}</div></div><div class="alert-score">$${t.amount.toLocaleString()}</div></div>`).join('')
       : '<div style="color:var(--muted);font-size:12px;text-align:center;padding:20px;font-family:var(--mono)">No fraud transactions yet</div>';
   } catch(e) { setApiStatus(false); }
 }
@@ -1148,7 +1122,7 @@ async function loadModel() {
         const isBest = r.accuracy === bestAcc;
         const isDeployed = name === 'LightGBM+RF Ensemble';
         return `<tr style="${isBest ? 'background:var(--green-dim)' : ''}">
-          <td style="font-family:var(--mono);font-weight:600">${name}${isDeployed ? ' <span class="badge b-normal" style="margin-left:6px">LIVE ON DASHBOARD</span>' : ''}${isBest ? ' <i class="ti ti-trophy" style="color:var(--green);margin-left:4px"></i>' : ''}</td>
+          <td style="font-family:var(--mono);font-weight:600">${esc(name)}${isDeployed ? ' <span class="badge b-normal" style="margin-left:6px">LIVE ON DASHBOARD</span>' : ''}${isBest ? ' <i class="ti ti-trophy" style="color:var(--green);margin-left:4px"></i>' : ''}</td>
           <td style="font-family:var(--mono)">${r.accuracy.toFixed(2)}%</td>
           <td style="font-family:var(--mono)">${r.precision.toFixed(2)}%</td>
           <td style="font-family:var(--mono)">${r.recall.toFixed(2)}%</td>
@@ -1196,19 +1170,23 @@ async function loadUsers() {
   try {
     const data = await apiFetch('/api/auth/users');
     $('usersCount').textContent = `${data.total} users`;
-    $('usersGrid').innerHTML = data.users.map(u => {
-      const initials = (u.full_name||u.username||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    $('usersGrid').replaceChildren(...data.users.map(u => {
+      const name      = u.full_name || u.username;
+      const initials  = (name||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
       const isAdmin   = u.role === 'admin';
       const isSelf    = currentUser && u.username === currentUser.username;
       const joined    = u.created_at ? new Date(u.created_at).toLocaleDateString() : '—';
       const lastSeen  = u.last_login  ? new Date(u.last_login).toLocaleString()    : 'Never';
 
-      return `<div class="user-card-item ${u.is_active ? '' : 'inactive'}">
+      const card = document.createElement('div');
+      card.className = 'user-card-item' + (u.is_active ? '' : ' inactive');
+      // no user-supplied values in this markup
+      card.innerHTML = `
         <div class="uc-top">
-          <div class="uc-avatar ${isAdmin?'uc-admin':'uc-user'}">${initials}</div>
+          <div class="uc-avatar ${isAdmin?'uc-admin':'uc-user'}"></div>
           <div class="uc-info">
-            <div class="uc-name">${u.full_name || u.username}${isSelf ? ' <span style="color:var(--muted);font-weight:400">(you)</span>' : ''}</div>
-            <div class="uc-email">${u.email}</div>
+            <div class="uc-name"></div>
+            <div class="uc-email"></div>
             <div class="uc-meta">Joined ${joined} · Last: ${lastSeen}</div>
           </div>
           <div class="uc-badges">
@@ -1217,23 +1195,35 @@ async function loadUsers() {
           </div>
         </div>
         <div class="uc-actions">
-          <button class="uc-btn" ${isSelf?'disabled title="You cannot change your own role"':''}
-            onclick="changeUserRole(${u.id}, '${isAdmin?'user':'admin'}', '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+          <button class="uc-btn" data-act="role" ${isSelf?'disabled title="You cannot change your own role"':''}>
             <i class="ti ti-${isAdmin?'arrow-down':'arrow-up'}"></i> ${isAdmin?'Demote to Analyst':'Promote to Admin'}
           </button>
-          <button class="uc-btn ${u.is_active?'warn':'ok'}" ${isSelf?'disabled title="You cannot deactivate your own account"':''}
-            onclick="toggleUserStatus(${u.id}, ${!u.is_active}, '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+          <button class="uc-btn ${u.is_active?'warn':'ok'}" data-act="status" ${isSelf?'disabled title="You cannot deactivate your own account"':''}>
             <i class="ti ti-${u.is_active?'lock':'lock-open'}"></i> ${u.is_active?'Deactivate':'Activate'}
           </button>
-          <button class="uc-btn danger" ${isSelf?'disabled title="You cannot delete your own account"':''}
-            onclick="confirmDeleteUser(${u.id}, '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+          <button class="uc-btn danger" data-act="delete" ${isSelf?'disabled title="You cannot delete your own account"':''}>
             <i class="ti ti-trash"></i> Delete
           </button>
-        </div>
-      </div>`;
-    }).join('');
+        </div>`;
+
+      card.querySelector('.uc-avatar').textContent = initials;
+      card.querySelector('.uc-email').textContent  = u.email;
+      const nameEl = card.querySelector('.uc-name');
+      nameEl.textContent = name;
+      if (isSelf) {
+        const you = document.createElement('span');
+        you.style.cssText = 'color:var(--muted);font-weight:400';
+        you.textContent = ' (you)';
+        nameEl.append(you);
+      }
+      const on = (act, fn) => card.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);
+      on('role',   () => changeUserRole(u.id, isAdmin ? 'user' : 'admin', name));
+      on('status', () => toggleUserStatus(u.id, !u.is_active, name));
+      on('delete', () => confirmDeleteUser(u.id, name));
+      return card;
+    }));
   } catch(e) {
-    $('usersGrid').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px">${e.message}</div>`;
+    $('usersGrid').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px">${esc(e.message)}</div>`;
   }
 }
 

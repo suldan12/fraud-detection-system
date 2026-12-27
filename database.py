@@ -14,7 +14,7 @@ from datetime import timezone
 from dotenv import load_dotenv
 import pymysql
 import pymysql.cursors
-from auth import hash_password
+from auth import hash_password, TokenData
 
 
 # Load .env file
@@ -124,10 +124,18 @@ def init_db():
                     card          VARCHAR(64)  NOT NULL,
                     reasons       JSON         NOT NULL,
                     model_version VARCHAR(20)  NOT NULL,
+                    user_id       INT          NULL,
+                    INDEX idx_owner (user_id, seq),
                     INDEX idx_status (status),
                     INDEX idx_risk (risk_score)
                 )
             """)
+            # Tables made before records had an owner: old rows stay ownerless,
+            # which only admins can see.
+            cur.execute("SHOW COLUMNS FROM transactions LIKE 'user_id'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE transactions ADD COLUMN user_id INT NULL, "
+                            "ADD INDEX idx_owner (user_id, seq)")
             # Create default admin if no admin exists
             cur.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
             if not cur.fetchone():
@@ -172,7 +180,20 @@ def _to_record(row: dict) -> dict:
     }
 
 
-def save_transactions(records: list[dict]) -> None:
+def _scope(user: TokenData) -> tuple[list, list]:
+    """WHERE terms limiting history to what this user may see."""
+    if user.role == "admin":
+        return [], []
+    if user.id is None:
+        raise ValueError("A user id is required to read transactions")
+    return ["user_id = %s"], [user.id]
+
+
+def _where(terms: list) -> str:
+    return (" WHERE " + " AND ".join(terms)) if terms else ""
+
+
+def save_transactions(records: list[dict], user_id: int) -> None:
     """Store predictions, all or none. created_at is a naive UTC datetime."""
     if not records:
         return
@@ -181,19 +202,20 @@ def save_transactions(records: list[dict]) -> None:
         with conn.cursor() as cur:
             cur.executemany("""
                 INSERT INTO transactions (txn_id, created_at, amount, risk_score,
-                    is_fraud, status, card, reasons, model_version)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    is_fraud, status, card, reasons, model_version, user_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, [(r["id"], r["created_at"], r["amount"], r["risk_score"], r["is_fraud"],
-                   r["status"], r["card"], json.dumps(r["reasons"]), r["model_version"])
+                   r["status"], r["card"], json.dumps(r["reasons"]), r["model_version"], user_id)
                   for r in records])
         conn.commit()
     finally:
         conn.close()
 
 
-def list_transactions(status: str | None, search: str | None, limit: int, offset: int):
-    """Return (total matching, one page of records), newest first."""
-    where, args = [], []
+def list_transactions(user: TokenData, status: str | None, search: str | None,
+                      limit: int, offset: int):
+    """Return (total matching, one page of records the user may see), newest first."""
+    where, args = _scope(user)
     if status:
         where.append("status = %s")
         args.append(status)
@@ -201,7 +223,7 @@ def list_transactions(status: str | None, search: str | None, limit: int, offset
         like = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         where.append("(txn_id LIKE %s OR card LIKE %s)")
         args += [like, like]
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    clause = _where(where)
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -214,8 +236,9 @@ def list_transactions(status: str | None, search: str | None, limit: int, offset
         conn.close()
 
 
-def transaction_stats() -> dict:
-    """Totals over the whole history, hours in UTC, and the riskiest alerts."""
+def transaction_stats(user: TokenData) -> dict:
+    """Totals over the history the user may see, hours in UTC, riskiest alerts."""
+    where, args = _scope(user)
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -225,16 +248,15 @@ def transaction_stats() -> dict:
                        COALESCE(SUM(status = 'review'), 0) AS review,
                        COALESCE(SUM(IF(is_fraud, amount, 0)), 0) AS blocked
                 FROM transactions
-            """)
+            """ + _where(where), args)
             totals = cur.fetchone()
             cur.execute("""
                 SELECT HOUR(created_at) AS hour, SUM(NOT is_fraud) AS normal, SUM(is_fraud) AS fraud
-                FROM transactions GROUP BY HOUR(created_at)
-            """)
+                FROM transactions""" + _where(where) + " GROUP BY HOUR(created_at)", args)
             hourly = {r["hour"]: {"normal": int(r["normal"]), "fraud": int(r["fraud"])}
                       for r in cur.fetchall()}
-            cur.execute("SELECT * FROM transactions WHERE risk_score >= 70 "
-                        "ORDER BY risk_score DESC, seq DESC LIMIT 5")
+            cur.execute("SELECT * FROM transactions" + _where(where + ["risk_score >= 70"]) +
+                        " ORDER BY risk_score DESC, seq DESC LIMIT 5", args)
             alerts = [_to_record(r) for r in cur.fetchall()]
     finally:
         conn.close()

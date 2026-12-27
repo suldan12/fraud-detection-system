@@ -17,10 +17,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pymysql
+from jose import jwt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEY = "test-only-signing-key-0123456789abcdef"
 FRAUD = {"Time": 43200, "Amount": 12500, "V1": -3.05, "V4": 3.24, "V14": -9.47, "V17": -18.3}
 
 
@@ -42,7 +45,7 @@ class ApiTest(unittest.TestCase):
             **os.environ,
             "MYSQLHOST": cls.db["host"], "MYSQLPORT": str(cls.db["port"]),
             "MYSQLUSER": cls.db["user"], "MYSQLPASSWORD": cls.db["password"],
-            "MYSQLDATABASE": cls.name, "SECRET_KEY": "test-key",
+            "MYSQLDATABASE": cls.name, "SECRET_KEY": KEY,
             "ADMIN_PASSWORD": "admin-pass", "ALLOWED_ORIGINS": "https://front.example",
         }
         cls.start()
@@ -156,6 +159,95 @@ class ApiTest(unittest.TestCase):
         after = self.call("/api/transactions?limit=500", token=self.login())[1]
         self.assertGreater(before["total"], 0)
         self.assertEqual(before, after)
+
+    def account(self, username):
+        user = {"username": username, "email": f"{username}@example.com",
+                "password": "secret1", "full_name": username.title()}
+        status, body, _ = self.call("/api/auth/signup", user)
+        self.assertEqual(status, 201)
+        return body["user"]["id"], self.login(user["email"], "secret1")
+
+    def history(self, token, query=""):
+        return self.call("/api/transactions?limit=500" + query, token=token)[1]
+
+    def test_8_users_cannot_see_each_others_records(self):
+        alice_id, alice = self.account("alice")
+        _, bob = self.account("bob")
+        self.assertEqual(self.history(bob)["total"], 0)
+        mine = self.call("/api/predict", {**FRAUD, "card_id": "ALICE-CARD"}, token=alice)[1]
+        self.call("/api/predict/card", {"card_number": "4111111111111111", "amount": 99}, token=alice)
+        self.call("/api/predict/batch", {"transactions": [FRAUD]}, token=alice)
+        theirs = self.call("/api/predict", {"Time": 1, "Amount": 7, "card_id": "BOB-CARD"}, token=bob)[1]
+
+        self.assertEqual(self.history(alice)["total"], 3)
+        self.assertEqual([t["id"] for t in self.history(bob)["transactions"]], [theirs["id"]])
+        # searching, filtering, paging and extra parameters do not widen the view
+        for query in [f"&search={mine['id']}", "&search=ALICE", "&search=1111", "&offset=1"]:
+            self.assertEqual(self.history(bob, query)["transactions"], [], query)
+        self.assertEqual(self.history(bob, f"&user_id={alice_id}")["transactions"],
+                         self.history(bob)["transactions"])
+        self.assertEqual(self.history(bob, "&status=fraud")["total"], 0)
+
+        stats = self.call(f"/api/stats?user_id={alice_id}", token=bob)[1]
+        self.assertEqual((stats["total_transactions"], stats["fraud_detected"], stats["amount_blocked"],
+                          stats["under_review"], stats["top_alerts"]), (1, 0, 0, 0, []))
+        self.assertEqual(sum(h["normal"] + h["fraud"] for h in stats["hourly_breakdown"]), 1)
+        self.assertEqual(self.call("/api/stats", token=alice)[1]["total_transactions"], 3)
+
+        admin = self.login()
+        ids = {t["id"] for t in self.history(admin)["transactions"]}
+        self.assertTrue({mine["id"], theirs["id"]} <= ids)
+        self.assertEqual(self.call("/api/stats", token=admin)[1]["total_transactions"], len(ids))
+
+    def test_9_role_and_account_changes_apply_to_existing_tokens(self):
+        admin = self.login()
+        carol_id, carol = self.account("carol")
+        path = f"/api/auth/users/{carol_id}"
+        self.call(path + "/role", {"role": "admin"}, admin, "PATCH")
+        self.assertEqual(self.call("/api/auth/users", token=carol)[0], 200)
+        self.assertGreater(self.history(carol)["total"], 0)
+        self.call(path + "/role", {"role": "user"}, admin, "PATCH")
+        self.assertEqual(self.call("/api/auth/users", token=carol)[0], 403)
+        self.assertEqual(self.history(carol)["total"], 0)
+        self.call(path + "/status", {"is_active": False}, admin, "PATCH")
+        self.assertEqual(self.call("/api/transactions", token=carol)[0], 401)
+        self.call(path, token=admin, method="DELETE")
+        self.assertEqual(self.call("/api/transactions", token=carol)[0], 401)
+
+    def test_10_forged_and_expired_tokens_are_rejected(self):
+        later = datetime.now(timezone.utc) + timedelta(hours=1)
+        good = {"sub": "1", "exp": later}
+        self.assertEqual(self.call("/api/auth/me", token=jwt.encode(good, KEY, "HS256"))[0], 200)
+        bad = {
+            "published key": jwt.encode(good, "fraudguard-secret-key-change-in-production-2024", "HS256"),
+            "other key": jwt.encode(good, "x" * 40, "HS256"),
+            "other algorithm": jwt.encode(good, KEY, "HS512"),
+            "expired": jwt.encode({"sub": "1", "exp": later - timedelta(hours=2)}, KEY, "HS256"),
+            "no expiry": jwt.encode({"sub": "1"}, KEY, "HS256"),
+            "old username token": jwt.encode({"sub": "admin", "role": "admin", "exp": later}, KEY, "HS256"),
+            "unsigned": "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.",
+        }
+        for name, token in bad.items():
+            self.assertEqual(self.call("/api/transactions", token=token)[0], 401, name)
+
+    def test_11_token_survives_restart(self):
+        token = self.login()
+        self.stop()
+        type(self).start()
+        self.assertEqual(self.call("/api/auth/me", token=token)[0], 200)
+
+    def test_12_no_sign_in_without_a_strong_secret_key(self):
+        token = self.login()
+        good = self.env
+        self.addCleanup(lambda: (self.stop(), setattr(type(self), "env", good), type(self).start()))
+        for weak in ["", "short", "fraudguard-secret-key-change-in-production-2024"]:
+            self.stop()
+            type(self).env = {**good, "SECRET_KEY": weak}
+            type(self).start()
+            creds = {"email": "admin@fraudguard.ai", "password": "admin-pass"}
+            self.assertEqual(self.call("/api/auth/login", creds)[0], 503, weak)
+            self.assertEqual(self.call("/api/transactions", token=token)[0], 503, weak)
+            self.assertEqual(self.call("/api/health")[1]["auth"], "not configured")
 
     def test_7_cors_and_health(self):
         for origin, allowed in [("https://front.example", "https://front.example"), ("https://evil.example", None)]:

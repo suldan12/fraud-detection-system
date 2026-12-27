@@ -8,7 +8,6 @@ Handles:
 """
 
 import os
-import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -19,10 +18,24 @@ from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 
 # ── Secret key that signs login tokens ──
-SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY:
-    SECRET_KEY = secrets.token_urlsafe(48)
-    print("⚠️  SECRET_KEY not set: logins will not survive a restart")
+# Must come from the environment. There is no fallback: a generated key would
+# change on every restart, and a key in the code would let anyone forge tokens.
+PUBLISHED_KEYS = {"fraudguard-secret-key-change-in-production-2024"}  # once in this repo
+MIN_KEY_LENGTH = 32
+
+
+class SecretKeyNotConfigured(RuntimeError):
+    pass
+
+
+def secret_key() -> str:
+    key = os.getenv("SECRET_KEY", "")
+    if len(key) < MIN_KEY_LENGTH or key in PUBLISHED_KEYS:
+        raise SecretKeyNotConfigured(
+            f"Set SECRET_KEY to a random value of at least {MIN_KEY_LENGTH} characters")
+    return key
+
+
 ALGORITHM  = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 8 hours
 
@@ -33,6 +46,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 # ── Schemas ──
 class TokenData(BaseModel):
+    id: Optional[int] = None
     username: Optional[str] = None
     role: Optional[str] = None
 
@@ -50,23 +64,30 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     to_encode = data.copy()
     expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(to_encode, secret_key(), algorithm=ALGORITHM)
 
 
-def decode_token(token: str) -> TokenData:
+def decode_token(token: str) -> int:
+    """Return the user id from a token that is signed by us and not expired."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        username: str = payload.get("sub")
-        role: str     = payload.get("role", "user")
-        if username is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return TokenData(username=username, role=role)
-    except JWTError:
+        payload = jwt.decode(token, secret_key(), algorithms=[ALGORITHM],
+                             options={"require_exp": True, "require_sub": True})
+        return int(payload["sub"])
+    except (JWTError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
 
-async def get_current_user(token: str = Depends(oauth2_scheme)) -> TokenData:
-    return decode_token(token)
+def get_current_user(token: str = Depends(oauth2_scheme)) -> TokenData:
+    """
+    The account is read from the database on every request, so deleting,
+    deactivating or demoting a user takes effect at once.
+    """
+    from database import get_user_by_id  # imported here: database imports this module
+
+    user = get_user_by_id(decode_token(token))
+    if not user or not user["is_active"]:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return TokenData(id=user["id"], username=user["username"], role=user["role"])
 
 
 async def require_admin(current_user: TokenData = Depends(get_current_user)) -> TokenData:
