@@ -280,7 +280,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 
     <label class="auth-label">API Server URL</label>
     <div class="api-row">
-      <input class="auth-input" id="apiUrl" value="http://localhost:8000" placeholder="http://localhost:8000">
+      <input class="auth-input" id="apiUrl" value="" placeholder="https://your-api.example.com">
       <button class="api-test-btn" onclick="testApi()">Test</button>
     </div>
     <div class="auth-error" id="apiErr">Cannot reach API. Is the server running?</div>
@@ -301,7 +301,6 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
     </button>
 
     <div class="auth-switch">Don't have an account? <a onclick="showSignup()">Create one →</a></div>
-    <div class="auth-hint">Default admin: admin@fraudguard.ai / admin123</div>
   </div>
 </div>
 
@@ -614,7 +613,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 
 <script>
 // ── State ─────────────────────────────────────
-let API = 'http://localhost:8000';
+let API = window.location.origin;
 let authToken = localStorage.getItem('fg_token') || null;
 let currentUser = JSON.parse(localStorage.getItem('fg_user') || 'null');
 let historyFilter = 'all';
@@ -846,8 +845,9 @@ function enterApp() {
 
 // ── Auto-login if token saved ─────────────────
 window.addEventListener('load', () => {
+  $('apiUrl').value = API;
   if (authToken && currentUser) {
-    API = localStorage.getItem('fg_api') || 'http://localhost:8000';
+    API = localStorage.getItem('fg_api') || window.location.origin;
     enterApp();
   }
 });

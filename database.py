@@ -20,8 +20,8 @@ load_dotenv()
 
 # ── MySQL Config — change these to match your MySQL setup ──
 DB_CONFIG = {
-    "host": os.getenv("HOST", "localhost"),
-    "port": int(os.getenv("PORT", "3306")),
+    "host": os.getenv("DB_HOST") or os.getenv("HOST", "localhost"),
+    "port": int(os.getenv("DB_PORT", "3306")),
     "user": os.getenv("DB_USER"),
     "password": os.getenv("DB_PASSWORD"),
     "database": os.getenv("DB_NAME"),
@@ -82,11 +82,11 @@ def init_db():
                 """, (
                     "admin",
                     "admin@fraudguard.ai",
-                   hash_password("admin123"),
+                   hash_password(os.getenv("ADMIN_PASSWORD", "admin123")),
                     "admin",
                     "System Administrator",
                 ))
-                print("✅ Default admin created: admin / admin123")
+                print("✅ Default admin created: admin@fraudguard.ai")
         conn.commit()
         print("✅ Database initialized successfully")
     finally:
