@@ -18,21 +18,48 @@ from auth import hash_password
 # Load .env file
 load_dotenv()
 
-# ── MySQL Config — change these to match your MySQL setup ──
-DB_CONFIG = {
-    "host": os.getenv("DB_HOST") or os.getenv("HOST", "localhost"),
-    "port": int(os.getenv("DB_PORT", "3306")),
-    "user": os.getenv("DB_USER"),
-    "password": os.getenv("DB_PASSWORD"),
-    "database": os.getenv("DB_NAME"),
-    "charset": "utf8mb4",
-    "cursorclass": pymysql.cursors.DictCursor,
-}
+# ── MySQL config, from the environment only ──
+# Railway's MySQL service provides MYSQLHOST, MYSQLPORT, MYSQLUSER,
+# MYSQLPASSWORD and MYSQLDATABASE. The DB_* names are still accepted.
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class DatabaseNotConfigured(RuntimeError):
+    pass
+
+
+def db_config() -> dict:
+    values = {
+        "host": os.getenv("MYSQLHOST") or os.getenv("DB_HOST") or os.getenv("HOST"),
+        "user": os.getenv("MYSQLUSER") or os.getenv("DB_USER"),
+        "password": os.getenv("MYSQLPASSWORD") or os.getenv("DB_PASSWORD"),
+        "database": os.getenv("MYSQLDATABASE") or os.getenv("DB_NAME"),
+    }
+    names = {"host": "MYSQLHOST", "user": "MYSQLUSER",
+             "password": "MYSQLPASSWORD", "database": "MYSQLDATABASE"}
+    missing = [names[k] for k, v in values.items() if not v]
+    if missing:
+        raise DatabaseNotConfigured("Database not configured, set: " + ", ".join(missing))
+    return {
+        **values,
+        "port": int(os.getenv("MYSQLPORT") or os.getenv("DB_PORT") or "3306"),
+        "charset": "utf8mb4",
+        "cursorclass": pymysql.cursors.DictCursor,
+        "connect_timeout": 5,
+    }
 
 
 def get_connection():
     """Get a new MySQL connection."""
-    return pymysql.connect(**DB_CONFIG)
+    return pymysql.connect(**db_config())
+
+
+def ping() -> bool:
+    try:
+        get_connection().close()
+        return True
+    except (DatabaseNotConfigured, pymysql.MySQLError):
+        return False
 
 
 def init_db():
@@ -42,7 +69,7 @@ def init_db():
     Run this once on startup.
     """
     # First connect without database to create it if needed
-    cfg = DB_CONFIG.copy()
+    cfg = db_config()
     db_name = cfg.pop("database")
     cfg.pop("cursorclass")
 
@@ -76,17 +103,24 @@ def init_db():
             # Create default admin if no admin exists
             cur.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
             if not cur.fetchone():
-                cur.execute("""
-                    INSERT INTO users (username, email, password_hash, role, full_name)
-                    VALUES (%s, %s, %s, %s, %s)
-                """, (
-                    "admin",
-                    "admin@fraudguard.ai",
-                   hash_password(os.getenv("ADMIN_PASSWORD", "admin123")),
-                    "admin",
-                    "System Administrator",
-                ))
-                print("✅ Default admin created: admin@fraudguard.ai")
+                # The well-known default password is only for a local database
+                password = os.getenv("ADMIN_PASSWORD")
+                if not password and db_config()["host"] in LOCAL_HOSTS:
+                    password = "admin123"
+                if password:
+                    cur.execute("""
+                        INSERT INTO users (username, email, password_hash, role, full_name)
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, (
+                        "admin",
+                        "admin@fraudguard.ai",
+                        hash_password(password),
+                        "admin",
+                        "System Administrator",
+                    ))
+                    print("✅ Default admin created: admin@fraudguard.ai")
+                else:
+                    print("⚠️  No admin created: set ADMIN_PASSWORD and restart")
         conn.commit()
         print("✅ Database initialized successfully")
     finally:

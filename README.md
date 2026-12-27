@@ -69,17 +69,9 @@ Place `creditcard.csv` in the project root before running `train_model.py`.
 pip install -r requirements.txt
 ```
 
-### Step 2 — Set up MySQL
+### Step 2 — Set up MySQL for local development
 
-Edit `database.py` and update your MySQL credentials:
-```python
-DB_CONFIG = {
-    "host":     "localhost",
-    "user":     "root",
-    "password": "your_password",
-    "database": "fraudguard",
-}
-```
+Copy `.env.example` to `.env` and fill in your local MySQL details.
 
 ### Step 3 — Train the model
 
@@ -106,9 +98,30 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 Visit: **http://localhost:8000**
 
-Default admin credentials (auto-created on first run):
-- Email: `admin@fraudguard.ai`
-- Password: `admin123`
+With a local database the first admin is `admin@fraudguard.ai` / `admin123`.
+With any other database, set `ADMIN_PASSWORD` or no admin is created.
+
+---
+
+## Production (Vercel frontend, Railway backend)
+
+Railway backend variables (`MySQL` is the database service's name):
+
+| Variable | Value |
+|---|---|
+| `MYSQLHOST` | `${{MySQL.MYSQLHOST}}` (private hostname) |
+| `MYSQLPORT` | `${{MySQL.MYSQLPORT}}` |
+| `MYSQLUSER` | `${{MySQL.MYSQLUSER}}` |
+| `MYSQLPASSWORD` | `${{MySQL.MYSQLPASSWORD}}` |
+| `MYSQLDATABASE` | `${{MySQL.MYSQLDATABASE}}` |
+| `SECRET_KEY` | a long random string |
+| `ADMIN_PASSWORD` | password for the first admin |
+| `ALLOWED_ORIGINS` | `https://your-app.vercel.app` |
+
+The backend also needs a public domain.
+
+Vercel variable: `API_URL` = `https://<the backend's Railway domain>`.
+`vercel.json` builds only the static page; the Python backend does not run on Vercel.
 
 ---
 

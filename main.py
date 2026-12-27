@@ -21,21 +21,25 @@ Run:
 """
 
 
-import os, uuid, math, random, hashlib
+import os, uuid, math, random, hashlib, json
 from datetime import datetime, timedelta
 from typing import Optional
 
 import numpy as np
 import joblib
+import pymysql
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
+
+load_dotenv()  # before the imports below read the environment
 
 from auth import get_current_user, TokenData
 from auth_routes import router as auth_router
-from database import init_db
+from database import init_db, ping, DatabaseNotConfigured
 
 # ─────────────────────────────────────────────
 # Load model artifacts
@@ -116,12 +120,28 @@ app = FastAPI(
     version="2.4.0",
 )
 
+# Browsers on another domain (the Vercel frontend) must be listed in
+# ALLOWED_ORIGINS, comma separated. Unset means local development.
+ALLOWED_ORIGINS = [
+    o.strip().rstrip("/")
+    for o in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=None if ALLOWED_ORIGINS else r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.exception_handler(DatabaseNotConfigured)
+@app.exception_handler(pymysql.err.OperationalError)
+async def database_unavailable(request, exc):
+    print(f"⚠️  Database error: {exc}")
+    return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
 
 # ── Include auth router ──
 app.include_router(auth_router)
@@ -134,7 +154,7 @@ async def startup_event():
         print("✅ Auth database ready")
     except Exception as e:
         print(f"⚠️  Database init failed: {e}")
-        print("   Check your MySQL credentials in database.py")
+        print("   Check the MYSQL* environment variables")
 
 # Serve frontend from static/
 if os.path.isdir("static"):
@@ -296,12 +316,25 @@ async def root():
     return {"service": "CreditGuard AI", "version": "2.4.0", "docs": "/docs"}
 
 
+@app.get("/config.js", include_in_schema=False)
+async def frontend_config():
+    """Tell the page served by this backend where the API is."""
+    url = os.getenv("API_BASE_URL")
+    if not url and os.getenv("RAILWAY_PUBLIC_DOMAIN"):
+        url = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"]
+    if not url:
+        return FileResponse("static/config.js", media_type="application/javascript")
+    body = f"window.APP_CONFIG = {json.dumps({'API_URL': url})};\n"
+    return Response(body, media_type="application/javascript")
+
+
 @app.get("/api/health")
-async def health():
+def health():
     """Public health check — no auth required."""
     return {
         "status": "ok",
         "model_loaded": True,
+        "database": "ok" if ping() else "unavailable",
         "transactions_logged": len(transaction_log),
         "timestamp": datetime.now().isoformat(),
     }
