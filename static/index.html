@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CreditGuard  — Credit Card Fraud Detection</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap');
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0d14;--surface:#111520;--surface2:#161c2d;--surface3:#1d2438;
+  --border:#ffffff12;--border2:#ffffff1e;--border3:#ffffff30;
+  --text:#e8eaf2;--muted:#6b7394;--hint:#3d4563;
+  --red:#ff4757;--red-dim:#ff475722;--red-soft:#ff475744;
+  --green:#00d68f;--green-dim:#00d68f18;--green-soft:#00d68f33;
+  --amber:#ffb347;--amber-dim:#ffb34720;
+  --blue:#4d9fff;--blue-dim:#4d9fff18;
+  --mono:'IBM Plex Mono',monospace;--sans:'Syne',sans-serif;
+}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;overflow-x:hidden}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+
+/* ── AUTH PAGES ─────────────────────────────── */
+.auth-page{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.auth-page.hidden{display:none}
+
+/* Background grid effect */
+.auth-page::before{
+  content:'';position:absolute;inset:0;
+  background-image:linear-gradient(var(--border) 1px,transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px);
+  background-size:40px 40px;pointer-events:none;
+}
+
+.auth-card{width:420px;background:var(--surface);border:0.5px solid var(--border2);border-radius:16px;padding:36px;position:relative;z-index:1}
+
+.auth-logo{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.auth-logo-icon{width:42px;height:42px;background:var(--red);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.auth-logo-icon svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2}
+.auth-logo-title{font-size:19px;font-weight:700}
+.auth-logo-sub{font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.1em}
+
+.auth-divider{height:0.5px;background:var(--border2);margin:20px 0}
+
+.auth-heading{font-size:15px;font-weight:600;margin-bottom:4px}
+.auth-subheading{font-size:11px;color:var(--muted);font-family:var(--mono);margin-bottom:22px}
+
+.auth-label{font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.08em;display:block;margin-bottom:5px;text-transform:uppercase}
+.auth-input{width:100%;background:var(--surface2);border:0.5px solid var(--border2);border-radius:8px;padding:10px 13px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border .15s;margin-bottom:14px}
+.auth-input:focus{border-color:var(--blue)}
+.auth-input::placeholder{color:var(--hint)}
+.auth-input.error{border-color:var(--red)!important;margin-bottom:4px}
+
+.auth-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+.auth-btn{width:100%;padding:12px;background:var(--red);border:none;border-radius:8px;color:#fff;font-family:var(--sans);font-size:13px;font-weight:700;cursor:pointer;margin-top:4px;transition:opacity .15s;letter-spacing:.04em;display:flex;align-items:center;justify-content:center;gap:8px}
+.auth-btn:hover{opacity:.85}
+.auth-btn:disabled{opacity:.5;cursor:not-allowed}
+.auth-btn.secondary{background:var(--surface2);border:0.5px solid var(--border2);color:var(--text)}
+.auth-btn.secondary:hover{border-color:var(--border3)}
+
+.auth-error{font-size:11px;color:var(--red);font-family:var(--mono);margin-bottom:10px;padding:8px 10px;background:var(--red-dim);border:0.5px solid var(--red-soft);border-radius:6px;display:none}
+.auth-error.show{display:block}
+.auth-success{font-size:11px;color:var(--green);font-family:var(--mono);margin-bottom:10px;padding:8px 10px;background:var(--green-dim);border:0.5px solid var(--green-soft);border-radius:6px;display:none}
+.auth-success.show{display:block}
+
+.field-error{font-size:10px;color:var(--red);font-family:var(--mono);margin-bottom:10px;margin-top:-2px;display:none}
+.field-error.show{display:block}
+
+.auth-switch{text-align:center;margin-top:18px;font-size:11px;color:var(--muted);font-family:var(--mono)}
+.auth-switch a{color:var(--blue);cursor:pointer;text-decoration:none}
+.auth-switch a:hover{text-decoration:underline}
+
+.auth-hint{font-size:10px;color:var(--hint);font-family:var(--mono);text-align:center;margin-top:12px;line-height:1.6}
+
+.password-wrap{position:relative;margin-bottom:14px}
+.password-wrap .auth-input{margin-bottom:0;padding-right:40px}
+.password-toggle{position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--muted);font-size:15px;background:none;border:none;padding:0}
+.password-toggle:hover{color:var(--text)}
+
+.strength-bar{height:3px;border-radius:2px;background:var(--surface3);margin-top:6px;margin-bottom:14px;overflow:hidden}
+.strength-fill{height:100%;border-radius:2px;transition:width .3s,background .3s;width:0}
+
+.api-row{display:flex;gap:8px;margin-bottom:14px}
+.api-row .auth-input{margin-bottom:0;flex:1}
+.api-test-btn{padding:0 14px;background:var(--surface3);border:0.5px solid var(--border2);border-radius:7px;color:var(--text);font-family:var(--mono);font-size:11px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.api-test-btn:hover{border-color:var(--border3)}
+
+/* ── SIDEBAR ────────────────────────────────── */
+.sidebar{background:var(--surface);border-right:0.5px solid var(--border2);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.logo{padding:22px 18px 18px;border-bottom:0.5px solid var(--border)}
+.logo-mark{display:flex;align-items:center;gap:10px}
+.logo-icon{width:34px;height:34px;background:var(--red);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.logo-icon svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2.2}
+.logo-text{font-size:14px;font-weight:700;letter-spacing:.06em}
+.logo-sub{font-size:9px;color:var(--muted);letter-spacing:.14em;font-family:var(--mono);margin-top:2px}
+.nav{padding:14px 10px;flex:1;overflow-y:auto}
+.nav-section{font-size:9px;letter-spacing:.15em;color:var(--hint);padding:10px 10px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--muted);transition:all .15s;margin-bottom:2px;border:0.5px solid transparent;user-select:none}
+.nav-item:hover{background:var(--surface2);color:var(--text);border-color:var(--border)}
+.nav-item.active{background:var(--red-dim);color:var(--red);border-color:var(--red-soft)}
+.nav-item i{font-size:16px;width:20px}
+.nav-badge{margin-left:auto;background:var(--red);color:#fff;font-size:10px;padding:2px 6px;border-radius:10px;font-family:var(--mono);min-width:20px;text-align:center}
+
+/* Admin-only nav items */
+.nav-item.admin-only{display:none}
+
+.sidebar-footer{padding:14px 10px;border-top:0.5px solid var(--border)}
+.user-card{display:flex;align-items:center;gap:10px}
+.user-avatar{width:34px;height:34px;background:var(--blue-dim);border:0.5px solid var(--blue);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:var(--blue);flex-shrink:0}
+.user-name{font-size:13px;font-weight:500}
+.user-role{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.logout-btn{margin-left:auto;width:28px;height:28px;background:var(--surface2);border:0.5px solid var(--border2);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);flex-shrink:0}
+.logout-btn:hover{border-color:var(--red-soft);color:var(--red)}
+
+/* ── MAIN ───────────────────────────────────── */
+.main{overflow-y:auto;display:flex;flex-direction:column}
+.topbar{padding:14px 26px;display:flex;align-items:center;justify-content:space-between;border-bottom:0.5px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:10}
+.page-title{font-size:15px;font-weight:600}
+.page-sub{font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.08em;margin-top:2px}
+.topbar-right{display:flex;align-items:center;gap:10px}
+.status-pill{display:flex;align-items:center;gap:6px;background:var(--green-dim);border:0.5px solid var(--green-soft);padding:5px 12px;border-radius:20px;font-size:11px;color:var(--green);font-family:var(--mono)}
+.status-dot{width:6px;height:6px;background:var(--green);border-radius:50%;animation:blink 2s infinite}
+.status-pill.err{background:var(--red-dim);border-color:var(--red-soft);color:var(--red)}
+.status-pill.err .status-dot{background:var(--red)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.icon-btn{width:34px;height:34px;background:var(--surface2);border:0.5px solid var(--border2);border-radius:7px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);position:relative}
+.icon-btn:hover{border-color:var(--border3);color:var(--text)}
+.alert-dot{position:absolute;top:7px;right:7px;width:7px;height:7px;background:var(--red);border-radius:50%;border:1.5px solid var(--surface)}
+.content{padding:22px 26px;flex:1}
+.page{display:none}.page.active{display:block}
+
+/* ── METRICS ────────────────────────────────── */
+.metrics-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}
+.metric-card{background:var(--surface);border:0.5px solid var(--border2);border-radius:12px;padding:16px 18px;position:relative;overflow:hidden}
+.metric-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+.mc-red::before{background:var(--red)}.mc-green::before{background:var(--green)}.mc-amber::before{background:var(--amber)}.mc-blue::before{background:var(--blue)}
+.metric-label{font-size:10px;color:var(--muted);letter-spacing:.1em;font-family:var(--mono);margin-bottom:8px;text-transform:uppercase}
+.metric-val{font-size:28px;font-weight:700;font-family:var(--mono);line-height:1}
+.mv-red{color:var(--red)}.mv-green{color:var(--green)}.mv-amber{color:var(--amber)}.mv-blue{color:var(--blue)}
+.metric-sub{font-size:10px;margin-top:5px;font-family:var(--mono);color:var(--muted)}
+
+/* ── PANELS ─────────────────────────────────── */
+.panel{background:var(--surface);border:0.5px solid var(--border2);border-radius:12px;overflow:hidden;margin-bottom:16px}
+.panel-head{padding:14px 18px;border-bottom:0.5px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.panel-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.panel-body{padding:16px 18px}
+.panel-action{font-size:11px;color:var(--blue);cursor:pointer;font-family:var(--mono)}
+.panel-action:hover{text-decoration:underline}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.grid3{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px}
+
+/* ── ALERTS ─────────────────────────────────── */
+.alert-list{display:flex;flex-direction:column;gap:8px}
+.alert-row{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;background:var(--surface2);border-radius:8px;border:0.5px solid var(--border);border-left:3px solid var(--border)}
+.alert-row.high{border-left-color:var(--red)}.alert-row.med{border-left-color:var(--amber)}
+.alert-icon{width:30px;height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:14px}
+.ai-high{background:var(--red-dim);color:var(--red)}.ai-med{background:var(--amber-dim);color:var(--amber)}
+.alert-info{flex:1;min-width:0}
+.alert-title{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alert-meta{font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:2px}
+.alert-score{font-family:var(--mono);font-size:13px;font-weight:600}
+
+/* ── TABLE ──────────────────────────────────── */
+.tx-table{width:100%;border-collapse:collapse;font-size:12px}
+.tx-table th{text-align:left;padding:9px 12px;color:var(--muted);font-weight:500;border-bottom:0.5px solid var(--border);font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.tx-table td{padding:9px 12px;border-bottom:0.5px solid var(--border);color:var(--text);vertical-align:middle}
+.tx-table tr:last-child td{border-bottom:none}
+.tx-table tbody tr:hover td{background:var(--surface2)}
+.badge{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:4px;font-size:10px;font-family:var(--mono);font-weight:600;letter-spacing:.04em}
+.b-fraud{background:var(--red-dim);color:var(--red);border:0.5px solid var(--red-soft)}
+.b-normal{background:var(--green-dim);color:var(--green)}
+.b-review{background:var(--amber-dim);color:var(--amber)}
+.b-admin{background:#7c3aed22;color:#a78bfa;border:0.5px solid #7c3aed44}
+.b-user{background:var(--blue-dim);color:var(--blue)}
+.risk-bar{display:inline-flex;align-items:center;gap:6px}
+.rb-track{width:60px;height:5px;background:var(--surface3);border-radius:3px;overflow:hidden}
+.rb-fill{height:100%;border-radius:3px}
+
+/* ── PREDICT ────────────────────────────────── */
+.predict-layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.form-panel{background:var(--surface);border:0.5px solid var(--border2);border-radius:12px;padding:22px}
+.form-title{font-size:13px;font-weight:600;margin-bottom:18px;display:flex;align-items:center;gap:8px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-group{display:flex;flex-direction:column;gap:5px}
+.form-group.full{grid-column:span 2}
+.form-label{font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.form-input{background:var(--surface2);border:0.5px solid var(--border2);border-radius:7px;padding:8px 11px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border .15s;width:100%}
+.form-input:focus{border-color:var(--blue)}
+.form-input::placeholder{color:var(--hint)}
+.predict-btn{width:100%;margin-top:16px;padding:11px;background:var(--red);border:none;border-radius:8px;color:#fff;font-family:var(--sans);font-size:13px;font-weight:700;cursor:pointer;transition:opacity .15s;letter-spacing:.04em;display:flex;align-items:center;justify-content:center;gap:8px}
+.predict-btn:hover{opacity:.85}.predict-btn:disabled{opacity:.5;cursor:not-allowed}
+.result-panel{background:var(--surface);border:0.5px solid var(--border2);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:14px;min-height:400px}
+.result-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--hint);text-align:center;gap:12px;padding:40px 20px}
+.result-placeholder i{font-size:44px}
+.result-placeholder p{font-size:12px;font-family:var(--mono);line-height:1.6}
+.verdict{text-align:center;padding:20px;border-radius:10px;border:0.5px solid}
+.v-fraud{background:var(--red-dim);border-color:var(--red-soft)}
+.v-safe{background:var(--green-dim);border-color:var(--green-soft)}
+.v-review{background:var(--amber-dim);border-color:var(--amber)}
+.verdict-icon{font-size:32px;margin-bottom:6px}
+.verdict-label{font-size:20px;font-weight:700;font-family:var(--mono)}
+.vl-fraud{color:var(--red)}.vl-safe{color:var(--green)}.vl-review{color:var(--amber)}
+.verdict-id{font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:4px}
+.score-row{display:flex;align-items:center;gap:14px;padding:12px 14px;background:var(--surface2);border-radius:8px;border:0.5px solid var(--border)}
+.score-num{font-size:34px;font-weight:700;font-family:var(--mono);line-height:1;min-width:70px}
+.score-details{flex:1}
+.score-bar-track{background:var(--surface3);border-radius:3px;height:7px;margin-top:6px;overflow:hidden}
+.score-bar-fill{height:100%;border-radius:3px;transition:width .6s}
+.score-model{font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:5px}
+.reasons-list{display:flex;flex-direction:column;gap:7px}
+.reason-item{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--surface2);border-radius:7px;font-size:12px}
+.ri-flag{color:var(--red);font-size:14px}.ri-ok{color:var(--green);font-size:14px}
+
+/* ── FILTERS ────────────────────────────────── */
+.filters{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.filter-btn{padding:6px 14px;border:0.5px solid var(--border2);border-radius:20px;font-size:11px;cursor:pointer;background:var(--surface);color:var(--muted);font-family:var(--mono);transition:all .15s}
+.filter-btn.active,.filter-btn:hover{background:var(--surface2);border-color:var(--blue);color:var(--blue)}
+.search-box{display:flex;align-items:center;gap:8px;background:var(--surface2);border:0.5px solid var(--border2);border-radius:7px;padding:6px 11px;flex:1;max-width:260px}
+.search-box input{background:none;border:none;outline:none;color:var(--text);font-family:var(--mono);font-size:11px;width:100%}
+.search-box input::placeholder{color:var(--hint)}
+
+/* ── STAT BARS ──────────────────────────────── */
+.stat-bar-row{display:flex;flex-direction:column;gap:12px}
+.sbr-item{display:flex;flex-direction:column;gap:5px}
+.sbr-top{display:flex;justify-content:space-between;font-size:12px}
+.sbr-label{color:var(--muted);font-family:var(--mono)}
+.sbr-val{font-family:var(--mono);font-weight:600}
+.sbr-track{background:var(--surface3);border-radius:3px;height:5px}
+.sbr-fill{height:100%;border-radius:3px}
+
+/* ── LOADING ────────────────────────────────── */
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-overlay{display:flex;align-items:center;justify-content:center;padding:40px;color:var(--muted);font-family:var(--mono);font-size:12px;gap:10px}
+
+/* ── USERS PAGE ─────────────────────────────── */
+.users-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:16px}
+.user-card-item{background:var(--surface);border:0.5px solid var(--border2);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;transition:opacity .15s}
+.user-card-item.inactive{opacity:.55}
+.uc-top{display:flex;align-items:flex-start;gap:12px}
+.uc-avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0}
+.uc-admin{background:#7c3aed22;border:0.5px solid #7c3aed44;color:#a78bfa}
+.uc-user{background:var(--blue-dim);border:0.5px solid var(--blue);color:var(--blue)}
+.uc-info{flex:1;min-width:0}
+.uc-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uc-email{font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uc-meta{font-size:10px;color:var(--hint);font-family:var(--mono);margin-top:4px}
+.uc-badges{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex-shrink:0}
+.b-active{background:var(--green-dim);color:var(--green);border:0.5px solid var(--green-soft)}
+.b-inactive{background:var(--red-dim);color:var(--red);border:0.5px solid var(--red-soft)}
+.uc-actions{display:flex;flex-wrap:wrap;gap:8px;border-top:0.5px solid var(--border);padding-top:12px}
+.uc-btn{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--surface2);border:0.5px solid var(--border2);border-radius:7px;color:var(--text);font-family:var(--mono);font-size:10.5px;cursor:pointer;transition:border-color .15s,color .15s}
+.uc-btn i{font-size:13px}
+.uc-btn:hover{border-color:var(--border3)}
+.uc-btn.warn:hover{border-color:var(--amber);color:var(--amber)}
+.uc-btn.ok:hover{border-color:var(--green);color:var(--green)}
+.uc-btn.danger:hover{border-color:var(--red);color:var(--red)}
+.uc-btn:disabled{opacity:.35;cursor:not-allowed}
+.uc-btn:disabled:hover{border-color:var(--border2);color:var(--text)}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     LOGIN PAGE
+══════════════════════════════════════════ -->
+<div class="auth-page" id="loginPage">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-icon"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+      <div><div class="auth-logo-title">CreditGuard AI</div><div class="auth-logo-sub">CREDIT CARD FRAUD DETECTION</div></div>
+    </div>
+
+    <div class="auth-divider"></div>
+
+    <div class="auth-heading">Sign In</div>
+    <div class="auth-subheading">Enter your credentials to access the dashboard</div>
+
+    <label class="auth-label">API Server URL</label>
+    <div class="api-row">
+      <input class="auth-input" id="apiUrl" value="http://localhost:8000" placeholder="http://localhost:8000">
+      <button class="api-test-btn" onclick="testApi()">Test</button>
+    </div>
+    <div class="auth-error" id="apiErr">Cannot reach API. Is the server running?</div>
+
+    <label class="auth-label">Email Address</label>
+    <input class="auth-input" id="loginEmail" type="email" placeholder="analyst@bank.com">
+
+    <label class="auth-label">Password</label>
+    <div class="password-wrap" style="margin-bottom:14px">
+      <input class="auth-input" id="loginPass" type="password" placeholder="Enter your password" style="margin-bottom:0">
+      <button class="password-toggle" onclick="togglePassword('loginPass',this)" tabindex="-1"><i class="ti ti-eye"></i></button>
+    </div>
+
+    <div class="auth-error" id="loginErr"></div>
+
+    <button class="auth-btn" id="loginBtn" onclick="doLogin()">
+      <i class="ti ti-login"></i> SIGN IN
+    </button>
+
+    <div class="auth-switch">Don't have an account? <a onclick="showSignup()">Create one →</a></div>
+    <div class="auth-hint">Default admin: admin@fraudguard.ai / admin123</div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     SIGN UP PAGE
+══════════════════════════════════════════ -->
+<div class="auth-page hidden" id="signupPage">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-icon"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+      <div><div class="auth-logo-title">CreditGuard AI</div><div class="auth-logo-sub">CREATE YOUR ACCOUNT</div></div>
+    </div>
+
+    <div class="auth-divider"></div>
+
+    <div class="auth-heading">Create Account</div>
+    <div class="auth-subheading">Register to access the fraud detection dashboard</div>
+
+    <div class="auth-row">
+      <div>
+        <label class="auth-label">Full Name</label>
+        <input class="auth-input" id="su_fullname" type="text" placeholder="Sultan Adem">
+        <div class="field-error" id="err_fullname"></div>
+      </div>
+      <div>
+        <label class="auth-label">Username</label>
+        <input class="auth-input" id="su_username" type="text" placeholder="sultan_adem">
+        <div class="field-error" id="err_username"></div>
+      </div>
+    </div>
+
+    <label class="auth-label">Email Address</label>
+    <input class="auth-input" id="su_email" type="email" placeholder="you@example.com">
+    <div class="field-error" id="err_email"></div>
+
+    <label class="auth-label">Password</label>
+    <div class="password-wrap">
+      <input class="auth-input" id="su_pass" type="password" placeholder="Min. 6 characters" oninput="checkStrength(this.value)" style="margin-bottom:0">
+      <button class="password-toggle" onclick="togglePassword('su_pass',this)" tabindex="-1"><i class="ti ti-eye"></i></button>
+    </div>
+    <div class="strength-bar"><div class="strength-fill" id="strengthFill"></div></div>
+    <div class="field-error" id="err_pass"></div>
+
+    <label class="auth-label">Confirm Password</label>
+    <input class="auth-input" id="su_pass2" type="password" placeholder="Repeat your password">
+    <div class="field-error" id="err_pass2"></div>
+
+    <div class="auth-error" id="signupErr"></div>
+    <div class="auth-success" id="signupOk"></div>
+
+    <button class="auth-btn" id="signupBtn" onclick="doSignup()">
+      <i class="ti ti-user-plus"></i> CREATE ACCOUNT
+    </button>
+
+    <div class="auth-switch">Already have an account? <a onclick="showLogin()">Sign in →</a></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     MAIN APP SHELL
+══════════════════════════════════════════ -->
+<div class="app" id="appShell" style="display:none">
+  <div class="sidebar">
+    <div class="logo">
+      <div class="logo-mark">
+        <div class="logo-icon"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+        <div><div class="logo-text">CreditGuard</div><div class="logo-sub">CC FRAUD DETECTION v2.4</div></div>
+      </div>
+    </div>
+    <div class="nav">
+      <div class="nav-section">MAIN</div>
+      <div class="nav-item active" data-page="dashboard"><i class="ti ti-layout-dashboard"></i>Dashboard<span class="nav-badge" id="alertBadge">0</span></div>
+      <div class="nav-item" data-page="predict"><i class="ti ti-scan"></i>Check Transaction</div>
+      <div class="nav-item" data-page="history"><i class="ti ti-history"></i>Transaction History</div>
+      <div class="nav-section">ANALYTICS</div>
+      <div class="nav-item" data-page="analytics"><i class="ti ti-chart-bar"></i>Fraud Analytics</div>
+      <div class="nav-item" data-page="model"><i class="ti ti-cpu"></i>Model Performance</div>
+      <div class="nav-section admin-only">ADMIN</div>
+      <div class="nav-item admin-only" data-page="users"><i class="ti ti-users"></i>Manage Users</div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="user-avatar" id="userAvatar">?</div>
+        <div><div class="user-name" id="userName">—</div><div class="user-role" id="userRoleLabel">—</div></div>
+        <div class="logout-btn" onclick="doLogout()" title="Sign out"><i class="ti ti-logout"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title" id="pageTitle">Dashboard Overview</div>
+        <div class="page-sub" id="pageSub">REAL-TIME MONITORING</div>
+      </div>
+      <div class="topbar-right">
+        <div class="icon-btn" onclick="refreshPage()"><i class="ti ti-refresh"></i></div>
+        <div class="icon-btn" id="alertBtn"><i class="ti ti-bell"></i><div class="alert-dot" id="alertDot" style="display:none"></div></div>
+        <div class="status-pill" id="apiStatus"><div class="status-dot"></div><span id="apiStatusText">CONNECTED</span></div>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <div class="page active" id="page-dashboard">
+        <div class="metrics-grid">
+          <div class="metric-card mc-blue"><div class="metric-label">Total Transactions</div><div class="metric-val mv-blue" id="m-total">—</div><div class="metric-sub" id="m-total-sub">Loading…</div></div>
+          <div class="metric-card mc-red"><div class="metric-label">Fraud Detected</div><div class="metric-val mv-red" id="m-fraud">—</div><div class="metric-sub" id="m-fraud-sub">Loading…</div></div>
+          <div class="metric-card mc-amber"><div class="metric-label">Fraud Rate</div><div class="metric-val mv-amber" id="m-rate">—</div><div class="metric-sub" id="m-rate-sub">Loading…</div></div>
+          <div class="metric-card mc-green"><div class="metric-label">Amount Blocked</div><div class="metric-val mv-green" id="m-blocked">—</div><div class="metric-sub">Fraud prevented today</div></div>
+        </div>
+        <div class="grid3">
+          <div class="panel">
+            <div class="panel-head"><div class="panel-title"><i class="ti ti-alert-triangle" style="color:var(--red)"></i>Recent Alerts</div><span class="panel-action" onclick="goPage('history')">View all →</span></div>
+            <div class="panel-body"><div class="alert-list" id="alertList"><div class="loading-overlay"><div class="spinner"></div>Loading alerts…</div></div></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">Model Performance</div></div>
+              <div class="panel-body"><div class="stat-bar-row" id="modelBars"><div class="loading-overlay"><div class="spinner"></div></div></div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">Under Review</div></div>
+              <div class="panel-body" style="text-align:center;padding:20px 16px">
+                <div style="font-size:36px;font-weight:700;font-family:var(--mono);color:var(--amber)" id="m-review">—</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:4px">TRANSACTIONS FLAGGED</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Hourly Activity — Today</div></div>
+          <div class="panel-body"><div style="position:relative;width:100%;height:180px"><canvas id="hourlyChart"></canvas></div></div>
+        </div>
+      </div>
+
+      <!-- PREDICT -->
+      <div class="page" id="page-predict">
+        <div class="filters" style="margin-bottom:16px">
+          <button class="filter-btn active" data-checkmode="simple" onclick="setCheckMode('simple',this)"><i class="ti ti-credit-card" style="margin-right:4px"></i>Quick Card Check</button>
+          <button class="filter-btn" data-checkmode="advanced" onclick="setCheckMode('advanced',this)"><i class="ti ti-adjustments" style="margin-right:4px"></i>Advanced (V1-V28)</button>
+        </div>
+        <div class="predict-layout">
+
+          <!-- SIMPLE: Quick Card Check -->
+          <div class="form-panel" id="simpleCheckPanel">
+            <div class="form-title"><i class="ti ti-credit-card" style="color:var(--blue)"></i>Quick Card Check</div>
+            <div class="form-group full" style="margin-bottom:12px">
+              <label class="form-label">Card Number</label>
+              <input class="form-input" id="c_card" placeholder="e.g. 4532015112830366" value="4532015112830366" maxlength="19" inputmode="numeric" autocomplete="off" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,19)">
+              <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:5px">13–19 digits — 16 for most Visa/Mastercard cards</div>
+            </div>
+            <div class="form-group full" style="margin-bottom:12px">
+              <label class="form-label">Amount ($)</label>
+              <input class="form-input" id="c_amount" placeholder="e.g. 250" value="250">
+            </div>
+            <div style="margin-top:4px;padding:10px 12px;background:var(--blue-dim);border:0.5px solid var(--blue);border-radius:7px;font-size:11px;color:var(--blue);font-family:var(--mono);line-height:1.5">
+              <i class="ti ti-info-circle"></i> Enter any card number and amount — the system runs it through the trained fraud model instantly. The same card number always produces a consistent result.
+            </div>
+            <button class="predict-btn" id="cardCheckBtn" onclick="runCardCheck()">
+              <i class="ti ti-shield-search"></i> CHECK CARD
+            </button>
+          </div>
+
+          <!-- ADVANCED: Full V1-V28 form -->
+          <div class="form-panel" id="advancedCheckPanel" style="display:none">
+            <div class="form-title"><i class="ti ti-scan" style="color:var(--blue)"></i>Transaction Risk Assessment</div>
+            <div class="form-grid">
+              <div class="form-group"><label class="form-label">Amount ($)</label><input class="form-input" id="f_Amount" value="12500"></div>
+              <div class="form-group"><label class="form-label">Time (seconds)</label><input class="form-input" id="f_Time" value="43200"></div>
+              <div class="form-group"><label class="form-label">V1</label><input class="form-input" id="f_V1" value="-3.05"></div>
+              <div class="form-group"><label class="form-label">V2</label><input class="form-input" id="f_V2" value="1.78"></div>
+              <div class="form-group"><label class="form-label">V3</label><input class="form-input" id="f_V3" value="-2.19"></div>
+              <div class="form-group"><label class="form-label">V4</label><input class="form-input" id="f_V4" value="3.24"></div>
+              <div class="form-group"><label class="form-label">V14 (key)</label><input class="form-input" id="f_V14" value="-9.47" style="border-color:var(--red-soft)"></div>
+              <div class="form-group"><label class="form-label">V17 (key)</label><input class="form-input" id="f_V17" value="-18.3" style="border-color:var(--red-soft)"></div>
+              <div class="form-group full"><label class="form-label">Card / Account ID</label><input class="form-input" id="f_card" value="CARD-4521-****-8821"></div>
+            </div>
+            <div style="margin-top:12px;padding:10px 12px;background:var(--blue-dim);border:0.5px solid var(--blue);border-radius:7px;font-size:11px;color:var(--blue);font-family:var(--mono)">
+              <i class="ti ti-info-circle"></i> V14 and V17 are the most influential features.
+            </div>
+            <button class="predict-btn" id="predictBtn" onclick="runPrediction()">
+              <i class="ti ti-shield-search"></i> ANALYZE TRANSACTION
+            </button>
+          </div>
+
+          <div class="result-panel" id="resultPanel">
+            <div class="result-placeholder" id="resultPlaceholder">
+              <i class="ti ti-shield-half"></i>
+              <p>Enter transaction details<br>and click Analyze to get<br>a real-time ML risk score</p>
+            </div>
+            <div id="resultContent" style="display:none;flex-direction:column;gap:14px"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HISTORY -->
+      <div class="page" id="page-history">
+        <div class="filters">
+          <div class="search-box"><i class="ti ti-search" style="color:var(--hint);font-size:13px"></i><input placeholder="Search ID or card…" id="txSearch" oninput="loadHistory()"></div>
+          <button class="filter-btn active" data-filter="all" onclick="setFilter('all',this)">All</button>
+          <button class="filter-btn" data-filter="fraud" onclick="setFilter('fraud',this)">Fraud</button>
+          <button class="filter-btn" data-filter="normal" onclick="setFilter('normal',this)">Normal</button>
+          <button class="filter-btn" data-filter="review" onclick="setFilter('review',this)">Review</button>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Transaction Records</div><span style="font-size:10px;color:var(--muted);font-family:var(--mono)" id="txCount">—</span></div>
+          <div style="overflow-x:auto">
+            <table class="tx-table">
+              <thead><tr><th>TX ID</th><th>Timestamp</th><th>Amount</th><th>Risk Score</th><th>Card</th><th>Status</th></tr></thead>
+              <tbody id="txBody"><tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div>Loading…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ANALYTICS -->
+      <div class="page" id="page-analytics">
+        <div class="grid2">
+          <div class="panel"><div class="panel-head"><div class="panel-title">Hourly Fraud vs Normal</div></div><div class="panel-body"><div style="position:relative;width:100%;height:240px"><canvas id="trendChart"></canvas></div></div></div>
+          <div class="panel"><div class="panel-head"><div class="panel-title">Risk Score Distribution</div></div><div class="panel-body"><div style="position:relative;width:100%;height:240px"><canvas id="distChart"></canvas></div></div></div>
+        </div>
+        <div class="grid2">
+          <div class="panel"><div class="panel-head"><div class="panel-title">Fraud by Status</div></div><div class="panel-body"><div style="position:relative;width:100%;height:200px"><canvas id="statusChart"></canvas></div></div></div>
+          <div class="panel"><div class="panel-head"><div class="panel-title">Top Blocked Amounts</div></div><div class="panel-body"><div class="alert-list" id="topAmounts"><div class="loading-overlay"><div class="spinner"></div></div></div></div></div>
+        </div>
+      </div>
+
+      <!-- MODEL -->
+      <div class="page" id="page-model">
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title"><i class="ti ti-database" style="color:var(--blue)"></i>Training Dataset Overview</div></div>
+          <div class="panel-body">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px">
+              <div style="text-align:center;padding:14px;background:var(--surface2);border-radius:8px;border:0.5px solid var(--border)">
+                <div style="font-size:24px;font-weight:700;font-family:var(--mono);color:var(--blue)" id="ds-total">—</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:4px">TOTAL TRANSACTIONS</div>
+              </div>
+              <div style="text-align:center;padding:14px;background:var(--surface2);border-radius:8px;border:0.5px solid var(--border)">
+                <div style="font-size:24px;font-weight:700;font-family:var(--mono);color:var(--red)" id="ds-fraud">—</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:4px">FRAUD TRANSACTIONS</div>
+              </div>
+              <div style="text-align:center;padding:14px;background:var(--surface2);border-radius:8px;border:0.5px solid var(--border)">
+                <div style="font-size:24px;font-weight:700;font-family:var(--mono);color:var(--green)" id="ds-normal">—</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:4px">NORMAL TRANSACTIONS</div>
+              </div>
+            </div>
+            <div style="font-size:10px;color:var(--muted);font-family:var(--mono);margin-bottom:6px">CLASS DISTRIBUTION</div>
+            <div style="display:flex;height:24px;border-radius:6px;overflow:hidden;border:0.5px solid var(--border2)">
+              <div id="ds-bar-normal" style="background:var(--green);display:flex;align-items:center;justify-content:center;font-size:9px;font-family:var(--mono);color:#0a0d14;font-weight:700"></div>
+              <div id="ds-bar-fraud" style="background:var(--red);display:flex;align-items:center;justify-content:center;font-size:9px;font-family:var(--mono);color:#fff;font-weight:700"></div>
+            </div>
+            <div style="font-size:10px;color:var(--hint);font-family:var(--mono);margin-top:8px">Source: Kaggle Credit Card Fraud Dataset (creditcard.csv)</div>
+          </div>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-card mc-green"><div class="metric-label">Accuracy</div><div class="metric-val mv-green" id="mm-acc">—</div><div class="metric-sub">Overall correct</div></div>
+          <div class="metric-card mc-blue"><div class="metric-label">Precision</div><div class="metric-val mv-blue" id="mm-prec">—</div><div class="metric-sub">Low false positives</div></div>
+          <div class="metric-card mc-amber"><div class="metric-label">Recall</div><div class="metric-val mv-amber" id="mm-rec">—</div><div class="metric-sub">Fraud caught</div></div>
+          <div class="metric-card mc-red"><div class="metric-label">F1 Score</div><div class="metric-val mv-red" id="mm-f1">—</div><div class="metric-sub">Precision-recall balance</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title"><i class="ti ti-chart-bar" style="color:var(--blue)"></i>Model Comparison — All Trained Models</div>
+            <span style="font-size:10px;color:var(--muted);font-family:var(--mono)">Thesis Section 5.3</span>
+          </div>
+          <div class="panel-body" style="overflow-x:auto">
+            <table class="tx-table" id="modelCompareTable">
+              <thead><tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-Score</th></tr></thead>
+              <tbody id="modelCompareBody"><tr><td colspan="5"><div class="loading-overlay"><div class="spinner"></div>Loading…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="panel"><div class="panel-head"><div class="panel-title">Feature Importance (Top 10)</div></div><div class="panel-body"><div style="position:relative;width:100%;height:260px"><canvas id="featChart"></canvas></div></div></div>
+          <div class="panel"><div class="panel-head"><div class="panel-title">Confusion Matrix</div></div><div class="panel-body" style="display:flex;align-items:center;justify-content:center;padding:20px"><canvas id="confCanvas" width="290" height="210"></canvas></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title"><i class="ti ti-info-circle" style="color:var(--blue)"></i>Model Info</div></div>
+          <div class="panel-body">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;font-size:12px">
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">TYPE</div><div id="mm-type" style="font-family:var(--mono)">—</div></div>
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">TRAINING SAMPLES</div><div id="mm-train" style="font-family:var(--mono)">—</div></div>
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">TEST SAMPLES</div><div id="mm-test" style="font-family:var(--mono)">—</div></div>
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">ROC-AUC</div><div id="mm-roc" style="color:var(--green);font-family:var(--mono)">—</div></div>
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">VERSION</div><div id="mm-ver" style="font-family:var(--mono)">—</div></div>
+              <div><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-bottom:4px">FEATURES</div><div style="font-family:var(--mono)">31 (V1–V28 + engineered)</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- USERS (admin only) -->
+      <div class="page" id="page-users">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title"><i class="ti ti-users" style="color:var(--blue)"></i>Registered Users</div>
+            <span style="font-size:10px;color:var(--muted);font-family:var(--mono)" id="usersCount">—</span>
+          </div>
+          <div class="panel-body">
+            <div class="users-grid" id="usersGrid"><div class="loading-overlay"><div class="spinner"></div>Loading…</div></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+// ── State ─────────────────────────────────────
+let API = 'http://localhost:8000';
+let authToken = localStorage.getItem('fg_token') || null;
+let currentUser = JSON.parse(localStorage.getItem('fg_user') || 'null');
+let historyFilter = 'all';
+let charts = {};
+
+// ── Helpers ───────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmt = n => n >= 1e6 ? `$${(n/1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n/1e3).toFixed(1)}K` : `$${n.toFixed(0)}`;
+
+async function apiFetch(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+  const r = await fetch(API + path, { ...opts, headers });
+  if (r.status === 401) { doLogout(); throw new Error('Session expired'); }
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+function setApiStatus(ok) {
+  const el = $('apiStatus');
+  el.className = 'status-pill' + (ok ? '' : ' err');
+  $('apiStatusText').textContent = ok ? 'CONNECTED' : 'OFFLINE';
+}
+
+function showError(id, msg) {
+  const el = $(id);
+  el.textContent = msg;
+  el.classList.add('show');
+}
+function hideError(id) { $(id).classList.remove('show'); }
+
+// ── Password helpers ──────────────────────────
+function togglePassword(inputId, btn) {
+  const inp = $(inputId);
+  const isText = inp.type === 'text';
+  inp.type = isText ? 'password' : 'text';
+  btn.innerHTML = `<i class="ti ti-${isText ? 'eye' : 'eye-off'}"></i>`;
+}
+
+function checkStrength(val) {
+  const fill = $('strengthFill');
+  let score = 0;
+  if (val.length >= 6)  score++;
+  if (val.length >= 10) score++;
+  if (/[A-Z]/.test(val)) score++;
+  if (/[0-9]/.test(val)) score++;
+  if (/[^A-Za-z0-9]/.test(val)) score++;
+  const colors = ['#ff4757','#ff4757','#ffb347','#ffb347','#00d68f'];
+  fill.style.width  = (score / 5 * 100) + '%';
+  fill.style.background = colors[score - 1] || 'transparent';
+}
+
+// ── Auth page switching ───────────────────────
+function showSignup() {
+  $('loginPage').classList.add('hidden');
+  $('signupPage').classList.remove('hidden');
+}
+function showLogin() {
+  $('signupPage').classList.add('hidden');
+  $('loginPage').classList.remove('hidden');
+  hideError('loginErr');
+}
+
+// ── Test API connection ───────────────────────
+async function testApi() {
+  API = $('apiUrl').value.replace(/\/+$/, '');
+  try {
+    await fetch(API + '/api/health');
+    const el = $('apiErr');
+    el.style.color = 'var(--green)';
+    el.textContent = '✓ API is reachable!';
+    el.classList.add('show');
+  } catch {
+    showError('apiErr', '✗ Cannot reach API. Is the server running?');
+  }
+}
+
+// ── LOGIN ─────────────────────────────────────
+async function doLogin() {
+  hideError('loginErr');
+  hideError('apiErr');
+  API = $('apiUrl').value.replace(/\/+$/, '');
+
+  const email = $('loginEmail').value.trim();
+  const pass  = $('loginPass').value;
+
+  if (!email || !pass) { showError('loginErr', 'Please enter email and password'); return; }
+
+  const btn = $('loginBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Signing in…';
+
+  try {
+    const data = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: pass }),
+    });
+
+    authToken   = data.access_token;
+    currentUser = data.user;
+    localStorage.setItem('fg_token', authToken);
+    localStorage.setItem('fg_user', JSON.stringify(currentUser));
+
+    enterApp();
+  } catch(e) {
+    showError('loginErr', e.message || 'Invalid email or password');
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = '<i class="ti ti-login"></i> SIGN IN';
+}
+
+$('loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+// ── SIGN UP ───────────────────────────────────
+async function doSignup() {
+  // Clear all errors
+  ['signupErr','err_fullname','err_username','err_email','err_pass','err_pass2','signupOk'].forEach(id => {
+    const el = $(id);
+    el.classList.remove('show');
+  });
+
+  const fullname  = $('su_fullname').value.trim();
+  const username  = $('su_username').value.trim();
+  const email     = $('su_email').value.trim();
+  const pass      = $('su_pass').value;
+  const pass2     = $('su_pass2').value;
+
+  let valid = true;
+  if (!fullname)        { showError('err_fullname', 'Full name is required'); valid = false; }
+  if (!username)        { showError('err_username', 'Username is required');  valid = false; }
+  if (!email)           { showError('err_email',    'Email is required');     valid = false; }
+  if (pass.length < 6)  { showError('err_pass',     'Min. 6 characters');     valid = false; }
+  if (pass !== pass2)   { showError('err_pass2',    'Passwords do not match'); valid = false; }
+  if (!valid) return;
+
+  const btn = $('signupBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Creating account…';
+
+  try {
+    await apiFetch('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ full_name: fullname, username, email, password: pass }),
+    });
+
+    const ok = $('signupOk');
+    ok.textContent = '✓ Account created! Redirecting to sign in…';
+    ok.classList.add('show');
+
+    setTimeout(() => {
+      $('loginEmail').value = email;
+      showLogin();
+    }, 1800);
+
+  } catch(e) {
+    showError('signupErr', e.message || 'Registration failed. Please try again.');
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = '<i class="ti ti-user-plus"></i> CREATE ACCOUNT';
+}
+
+// ── LOGOUT ────────────────────────────────────
+function doLogout() {
+  // Clear all auth data
+  authToken   = null;
+  currentRole = 'user';
+  myUsername  = null;
+  allUsers    = [];
+
+  // Clear localStorage
+  localStorage.removeItem('fg_token');
+  localStorage.removeItem('fg_user');
+
+  // Hide main app
+  $('appShell').style.display = 'none';
+
+  // Reset navigation to dashboard
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const dash = document.getElementById('page-dashboard');
+  if (dash) dash.classList.add('active');
+
+  // Hide admin menu items (uses class admin-only)
+  document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'none');
+
+  // Reset sidebar user info
+  $('userAvatar').textContent    = '?';
+  $('userName').textContent      = 'Analyst';
+  $('userRoleLabel').textContent = 'FRAUD ANALYST';
+
+  // Clear error messages
+  $('loginErr').style.display = 'none';
+  $('apiErr').style.display   = 'none';
+
+  // Show login page
+  $('signupPage').classList.add('hidden');
+  $('loginPage').classList.remove('hidden');
+}
+
+// ── ENTER APP ─────────────────────────────────
+function enterApp() {
+  $('loginPage').classList.add('hidden');
+  $('signupPage').classList.add('hidden');
+  $('appShell').style.display = 'grid';
+
+  if (currentUser) {
+    const initials = (currentUser.full_name || currentUser.username || '?')
+      .split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    $('userAvatar').textContent = initials;
+    $('userName').textContent   = currentUser.full_name || currentUser.username;
+    $('userRoleLabel').textContent = currentUser.role === 'admin' ? 'ADMINISTRATOR' : 'CC CC FRAUD ANALYST';
+
+    // Show admin nav items
+    if (currentUser.role === 'admin') {
+      document.querySelectorAll('.admin-only').forEach(el => {
+        el.style.display = el.classList.contains('nav-item') ? 'flex' : 'block';
+      });
+    }
+  }
+
+  setApiStatus(true);
+  initApp();
+}
+
+// ── Auto-login if token saved ─────────────────
+window.addEventListener('load', () => {
+  if (authToken && currentUser) {
+    API = localStorage.getItem('fg_api') || 'http://localhost:8000';
+    enterApp();
+  }
+});
+
+// ── Navigation ────────────────────────────────
+const pageTitles = {
+  dashboard: 'Dashboard Overview',
+  predict:   'Transaction Checker',
+  history:   'Transaction History',
+  analytics: 'Fraud Analytics',
+  model:     'Model Performance',
+  users:     'User Management',
+};
+const pageSubs = {
+  dashboard: 'REAL-TIME MONITORING',
+  predict:   'ML-POWERED RISK ASSESSMENT',
+  history:   'FULL AUDIT LOG',
+  analytics: 'DATA INSIGHTS',
+  model:     'XGBOOST + RANDOM FOREST ENSEMBLE',
+  users:     'ADMIN PANEL',
+};
+
+document.querySelectorAll('.nav-item').forEach(el => {
+  el.addEventListener('click', () => goPage(el.dataset.page));
+});
+
+function goPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  $('page-' + name).classList.add('active');
+  document.querySelector(`[data-page="${name}"]`).classList.add('active');
+  $('pageTitle').textContent = pageTitles[name] || name;
+  $('pageSub').textContent   = pageSubs[name]   || '';
+  if (name === 'dashboard') loadDashboard();
+  if (name === 'history')   loadHistory();
+  if (name === 'analytics') loadAnalytics();
+  if (name === 'model')     loadModel();
+  if (name === 'users')     loadUsers();
+}
+
+function refreshPage() {
+  const active = document.querySelector('.page.active');
+  if (!active) return;
+  goPage(active.id.replace('page-', ''));
+}
+
+// ── Dashboard ─────────────────────────────────
+async function loadDashboard() {
+  try {
+    const d = await apiFetch('/api/stats');
+    setApiStatus(true);
+    $('m-total').textContent   = d.total_transactions.toLocaleString();
+    $('m-fraud').textContent   = d.fraud_detected.toLocaleString();
+    $('m-rate').textContent    = d.fraud_rate + '%';
+    $('m-blocked').textContent = fmt(d.amount_blocked);
+    $('m-review').textContent  = d.under_review;
+    $('m-total-sub').textContent = 'In transaction log';
+    $('m-fraud-sub').textContent = `${d.under_review} under review`;
+    $('m-rate-sub').textContent  = d.fraud_rate > 1 ? '▲ Above average' : '▼ Within normal range';
+    $('alertBadge').textContent  = d.fraud_detected;
+    if (d.fraud_detected > 0) $('alertDot').style.display = 'block';
+
+    const alerts = d.top_alerts || [];
+    $('alertList').innerHTML = alerts.length
+      ? alerts.map(a => {
+          const hi = a.risk_score >= 80;
+          return `<div class="alert-row ${hi?'high':'med'}">
+            <div class="alert-icon ${hi?'ai-high':'ai-med'}"><i class="ti ti-${hi?'alert-triangle':'eye'}"></i></div>
+            <div class="alert-info">
+              <div class="alert-title">${a.reasons?.[0]?.text || 'Suspicious transaction'}</div>
+              <div class="alert-meta">${a.id} · $${a.amount.toLocaleString()} · ${new Date(a.timestamp).toLocaleTimeString()}</div>
+            </div>
+            <div class="alert-score" style="color:${hi?'var(--red)':'var(--amber)'}">${a.risk_score}%</div>
+          </div>`;
+        }).join('')
+      : '<div style="color:var(--muted);font-size:12px;text-align:center;padding:20px;font-family:var(--mono)">No high-risk alerts</div>';
+
+    const m = d.model_metrics;
+    $('modelBars').innerHTML = [
+      {label:'ACCURACY', val:m.accuracy, color:'var(--green)'},
+      {label:'PRECISION', val:m.precision, color:'var(--blue)'},
+      {label:'RECALL', val:m.recall, color:'var(--amber)'},
+      {label:'F1 SCORE', val:m.f1_score, color:'var(--red)'},
+    ].map(r => `<div class="sbr-item">
+      <div class="sbr-top"><span class="sbr-label">${r.label}</span><span class="sbr-val" style="color:${r.color}">${r.val}%</span></div>
+      <div class="sbr-track"><div class="sbr-fill" style="width:${r.val}%;background:${r.color}"></div></div>
+    </div>`).join('');
+
+    const hours = Array.from({length:24}, (_,i) => `${i.toString().padStart(2,'0')}h`);
+    const hData = d.hourly_breakdown || [];
+    const normal = hours.map((_,i) => hData.find(h=>h.hour===i)?.normal || 0);
+    const fraud  = hours.map((_,i) => hData.find(h=>h.hour===i)?.fraud  || 0);
+    if (charts.hourly) charts.hourly.destroy();
+    charts.hourly = new Chart($('hourlyChart'), {
+      type:'bar',
+      data:{labels:hours, datasets:[
+        {label:'Normal', data:normal, backgroundColor:'#4d9fff33', borderColor:'#4d9fff', borderWidth:1},
+        {label:'Fraud',  data:fraud,  backgroundColor:'#ff475766', borderColor:'#ff4757', borderWidth:1},
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{stacked:false,grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#6b7394',font:{size:9,family:'IBM Plex Mono'},maxRotation:0}},
+                y:{grid:{color:'rgba(255,255,255,0.05)'},ticks:{color:'#6b7394',font:{size:10,family:'IBM Plex Mono'}}}}}
+    });
+  } catch(e) {
+    setApiStatus(false);
+    $('alertList').innerHTML = `<div class="loading-overlay" style="color:var(--red)"><i class="ti ti-wifi-off"></i> API offline</div>`;
+  }
+}
+
+// ── Predict ───────────────────────────────────
+function setCheckMode(mode, el) {
+  document.querySelectorAll('[data-checkmode]').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  $('simpleCheckPanel').style.display   = mode === 'simple'   ? 'block' : 'none';
+  $('advancedCheckPanel').style.display = mode === 'advanced' ? 'block' : 'none';
+  $('resultPlaceholder').style.display = 'flex';
+  $('resultContent').style.display = 'none';
+  $('resultContent').innerHTML = '';
+}
+
+function renderPredictionResult(r, modelLabel) {
+  const isFraud = r.is_fraud, isReview = r.status==='review', score = r.risk_score;
+  const scoreColor = isFraud?'var(--red)':isReview?'var(--amber)':'var(--green)';
+  const vClass = isFraud?'v-fraud':isReview?'v-review':'v-safe';
+  const lClass = isFraud?'vl-fraud':isReview?'vl-review':'vl-safe';
+  const label  = isFraud?'FRAUDULENT':isReview?'UNDER REVIEW':'LEGITIMATE';
+  const icon   = isFraud?'⚠️':isReview?'🔍':'✅';
+  $('resultPlaceholder').style.display = 'none';
+  const rc = $('resultContent');
+  rc.style.display = 'flex';
+  rc.innerHTML = `
+    <div class="verdict ${vClass}">
+      <div class="verdict-icon">${icon}</div>
+      <div class="verdict-label ${lClass}">${label}</div>
+      <div class="verdict-id">${r.id} · ${r.card}</div>
+    </div>
+    <div class="score-row">
+      <div class="score-num" style="color:${scoreColor}">${score}%</div>
+      <div class="score-details">
+        <div style="font-size:11px;color:var(--muted);font-family:var(--mono)">RISK SCORE</div>
+        <div class="score-bar-track"><div class="score-bar-fill" style="width:${score}%;background:${scoreColor}"></div></div>
+        <div class="score-model">Model: ${modelLabel || 'XGBoost + RF Ensemble v2.4'}</div>
+      </div>
+    </div>
+    <div>
+      <div style="font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.1em;margin-bottom:8px;text-transform:uppercase">Analysis Reasons</div>
+      <div class="reasons-list">${(r.reasons||[]).map(re =>
+        `<div class="reason-item"><i class="ti ti-${re.flag?'alert-circle ri-flag':'circle-check ri-ok'}"></i>${re.text}</div>`
+      ).join('')}</div>
+    </div>`;
+  setApiStatus(true);
+}
+
+function renderPredictionError(e) {
+  setApiStatus(false);
+  $('resultPlaceholder').style.display = 'none';
+  $('resultContent').style.display = 'flex';
+  $('resultContent').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px;text-align:center"><i class="ti ti-wifi-off" style="font-size:32px;display:block;margin-bottom:10px"></i>Error: ${e.message}</div>`;
+}
+
+async function runCardCheck() {
+  const btn = $('cardCheckBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Checking…';
+  const rawCard = ($('c_card').value || '').trim();
+  const digitsOnly = rawCard.replace(/\D/g, '');
+  const body = {
+    card_number: digitsOnly,
+    amount: parseFloat($('c_amount').value) || 0,
+  };
+  if (!digitsOnly) {
+    renderPredictionError({message: 'Please enter a card number'});
+    btn.disabled = false;
+    btn.innerHTML = '<i class="ti ti-shield-search"></i> CHECK CARD';
+    return;
+  }
+  if (digitsOnly.length < 13 || digitsOnly.length > 19) {
+    renderPredictionError({message: `Card number must be 13\u201319 digits (got ${digitsOnly.length})`});
+    btn.disabled = false;
+    btn.innerHTML = '<i class="ti ti-shield-search"></i> CHECK CARD';
+    return;
+  }
+  try {
+    const r = await apiFetch('/api/predict/card', {method:'POST', body:JSON.stringify(body)});
+    renderPredictionResult(r, 'CreditGuard Ensemble v2.4 (card-derived)');
+  } catch(e) {
+    renderPredictionError(e);
+  }
+  btn.disabled = false;
+  btn.innerHTML = '<i class="ti ti-shield-search"></i> CHECK CARD';
+}
+
+async function runPrediction() {
+  const btn = $('predictBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Analyzing…';
+  const body = {
+    Time:   parseFloat($('f_Time').value)   || 0,
+    Amount: parseFloat($('f_Amount').value) || 0,
+    V1: parseFloat($('f_V1').value) ||0, V2: parseFloat($('f_V2').value)||0,
+    V3: parseFloat($('f_V3').value) ||0, V4: parseFloat($('f_V4').value)||0,
+    V14: parseFloat($('f_V14').value)||0, V17: parseFloat($('f_V17').value)||0,
+    card_id: $('f_card').value || null,
+  };
+  try {
+    const r = await apiFetch('/api/predict', {method:'POST', body:JSON.stringify(body)});
+    renderPredictionResult(r);
+  } catch(e) {
+    renderPredictionError(e);
+  }
+  btn.disabled = false;
+  btn.innerHTML = '<i class="ti ti-shield-search"></i> ANALYZE TRANSACTION';
+}
+
+// ── History ───────────────────────────────────
+async function loadHistory() {
+  const search = $('txSearch').value;
+  const params = new URLSearchParams({limit:100, status:historyFilter==='all'?'':historyFilter, search});
+  try {
+    const d = await apiFetch('/api/transactions?' + params);
+    setApiStatus(true);
+    $('txCount').textContent = `${d.total} transactions`;
+    $('txBody').innerHTML = d.transactions.map(t => {
+      const col = t.status==='fraud'?'var(--red)':t.status==='review'?'var(--amber)':'var(--green)';
+      const bc  = t.status==='fraud'?'b-fraud':t.status==='review'?'b-review':'b-normal';
+      return `<tr>
+        <td style="font-family:var(--mono);color:var(--blue)">${t.id}</td>
+        <td style="font-family:var(--mono);color:var(--muted);font-size:10px">${new Date(t.timestamp).toLocaleString()}</td>
+        <td style="font-family:var(--mono);font-weight:600">$${t.amount.toLocaleString()}</td>
+        <td><div class="risk-bar"><div class="rb-track"><div class="rb-fill" style="width:${t.risk_score}%;background:${col}"></div></div><span style="font-family:var(--mono);font-size:11px;color:${col}">${t.risk_score}%</span></div></td>
+        <td style="font-family:var(--mono);font-size:10px;color:var(--muted)">${t.card}</td>
+        <td><span class="badge ${bc}">${t.status.toUpperCase()}</span></td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);font-family:var(--mono);font-size:12px">No transactions found</td></tr>';
+  } catch(e) { setApiStatus(false); }
+}
+
+function setFilter(f, el) {
+  historyFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  loadHistory();
+}
+
+// ── Analytics ─────────────────────────────────
+async function loadAnalytics() {
+  try {
+    const [stats, txData] = await Promise.all([apiFetch('/api/stats'), apiFetch('/api/transactions?limit=500')]);
+    setApiStatus(true);
+    const hours = Array.from({length:24},(_,i)=>`${i.toString().padStart(2,'0')}h`);
+    const hData = stats.hourly_breakdown || [];
+    if (charts.trend) charts.trend.destroy();
+    charts.trend = new Chart($('trendChart'), {
+      type:'line',
+      data:{labels:hours, datasets:[
+        {label:'Normal', data:hours.map((_,i)=>hData.find(h=>h.hour===i)?.normal||0), borderColor:'#4d9fff', backgroundColor:'#4d9fff15', tension:.4, fill:true},
+        {label:'Fraud',  data:hours.map((_,i)=>hData.find(h=>h.hour===i)?.fraud||0),  borderColor:'#ff4757', backgroundColor:'#ff475715', tension:.4, fill:true, borderDash:[4,3]},
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#6b7394',font:{size:9,family:'IBM Plex Mono'},maxRotation:0}},
+                y:{grid:{color:'rgba(255,255,255,0.05)'},ticks:{color:'#6b7394',font:{size:10,family:'IBM Plex Mono'}}}}}
+    });
+    const txs = txData.transactions || [];
+    const buckets = Array(10).fill(0);
+    txs.forEach(t => { buckets[Math.min(9,Math.floor(t.risk_score/10))]++; });
+    const bLabels = ['0-10','10-20','20-30','30-40','40-50','50-60','60-70','70-80','80-90','90-100'];
+    if (charts.dist) charts.dist.destroy();
+    charts.dist = new Chart($('distChart'), {
+      type:'bar',
+      data:{labels:bLabels, datasets:[{data:buckets,
+        backgroundColor:buckets.map((_,i)=>i<4?'#4d9fff44':i<7?'#ffb34766':'#ff475788'),
+        borderColor:buckets.map((_,i)=>i<4?'#4d9fff':i<7?'#ffb347':'#ff4757'), borderWidth:1}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#6b7394',font:{size:9,family:'IBM Plex Mono'}}},
+                y:{grid:{color:'rgba(255,255,255,0.05)'},ticks:{color:'#6b7394',font:{size:10,family:'IBM Plex Mono'}}}}}
+    });
+    const fraudN=txs.filter(t=>t.status==='fraud').length, normalN=txs.filter(t=>t.status==='normal').length, reviewN=txs.filter(t=>t.status==='review').length;
+    if (charts.status) charts.status.destroy();
+    charts.status = new Chart($('statusChart'), {
+      type:'doughnut',
+      data:{labels:['Fraud','Normal','Review'], datasets:[{data:[fraudN,normalN,reviewN],
+        backgroundColor:['#ff475766','#00d68f44','#ffb34766'],borderColor:['#ff4757','#00d68f','#ffb347'],borderWidth:2}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+    });
+    const topFraud = txs.filter(t=>t.is_fraud).sort((a,b)=>b.amount-a.amount).slice(0,5);
+    $('topAmounts').innerHTML = topFraud.length
+      ? topFraud.map(t=>`<div class="alert-row high"><div class="alert-icon ai-high"><i class="ti ti-currency-dollar"></i></div><div class="alert-info"><div class="alert-title">${t.id}</div><div class="alert-meta">${t.card}</div></div><div class="alert-score">$${t.amount.toLocaleString()}</div></div>`).join('')
+      : '<div style="color:var(--muted);font-size:12px;text-align:center;padding:20px;font-family:var(--mono)">No fraud transactions yet</div>';
+  } catch(e) { setApiStatus(false); }
+}
+
+// ── Model ─────────────────────────────────────
+async function loadModel() {
+  try {
+    const m = await apiFetch('/api/model/metrics');
+    setApiStatus(true);
+    $('mm-acc').textContent=$('mm-acc').textContent=m.accuracy+'%';
+    $('mm-prec').textContent=m.precision+'%';$('mm-rec').textContent=m.recall+'%';
+    $('mm-f1').textContent=m.f1_score+'%';$('mm-roc').textContent=m.roc_auc+'%';
+    $('mm-type').textContent=m.model_type;$('mm-train').textContent=m.n_train.toLocaleString();
+    $('mm-test').textContent=m.n_test.toLocaleString();$('mm-ver').textContent=m.version;
+
+    // Dataset overview panel
+    const dsTotal  = m.total_transactions || 0;
+    const dsFraud  = m.total_fraud || 0;
+    const dsNormal = dsTotal - dsFraud;
+    const fraudPct  = dsTotal ? (dsFraud  / dsTotal * 100) : 0;
+    const normalPct = dsTotal ? (dsNormal / dsTotal * 100) : 0;
+    $('ds-total').textContent  = dsTotal.toLocaleString();
+    $('ds-fraud').textContent  = dsFraud.toLocaleString();
+    $('ds-normal').textContent = dsNormal.toLocaleString();
+    const barNormal = $('ds-bar-normal');
+    const barFraud  = $('ds-bar-fraud');
+    barNormal.style.width = normalPct + '%';
+    barFraud.style.width  = fraudPct + '%';
+    barNormal.textContent = normalPct >= 8 ? normalPct.toFixed(1) + '%' : '';
+    barFraud.textContent  = fraudPct  >= 2 ? fraudPct.toFixed(2)  + '%' : '';
+
+    // Model Comparison table — all 5 trained models + deployed ensemble
+    const allModels = m.all_models || {};
+    const rows = Object.entries(allModels);
+    if (rows.length) {
+      const bestAcc = Math.max(...rows.map(([,r]) => r.accuracy));
+      $('modelCompareBody').innerHTML = rows.map(([name, r]) => {
+        const isBest = r.accuracy === bestAcc;
+        const isDeployed = name === 'LightGBM+RF Ensemble';
+        return `<tr style="${isBest ? 'background:var(--green-dim)' : ''}">
+          <td style="font-family:var(--mono);font-weight:600">${name}${isDeployed ? ' <span class="badge b-normal" style="margin-left:6px">LIVE ON DASHBOARD</span>' : ''}${isBest ? ' <i class="ti ti-trophy" style="color:var(--green);margin-left:4px"></i>' : ''}</td>
+          <td style="font-family:var(--mono)">${r.accuracy.toFixed(2)}%</td>
+          <td style="font-family:var(--mono)">${r.precision.toFixed(2)}%</td>
+          <td style="font-family:var(--mono)">${r.recall.toFixed(2)}%</td>
+          <td style="font-family:var(--mono)">${r.f1_score.toFixed(2)}%</td>
+        </tr>`;
+      }).join('');
+    } else {
+      $('modelCompareBody').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--muted);font-family:var(--mono);font-size:12px">No comparison data — retrain with train_model.py to populate this table</td></tr>';
+    }
+
+    const fi = m.feature_importance || [];
+    if (charts.feat) charts.feat.destroy();
+    charts.feat = new Chart($('featChart'), {
+      type:'bar',
+      data:{labels:fi.map(f=>f.feature), datasets:[{data:fi.map(f=>f.importance),backgroundColor:'#ff475766',borderColor:'#ff4757',borderWidth:1.5}]},
+      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{grid:{color:'rgba(255,255,255,0.05)'},ticks:{color:'#6b7394',font:{size:10,family:'IBM Plex Mono'}}},
+                y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#6b7394',font:{size:11,family:'IBM Plex Mono'}}}}}
+    });
+    const cm = m.confusion_matrix;
+    if (cm) {
+      const ctx = $('confCanvas').getContext('2d');
+      ctx.clearRect(0,0,290,210);
+      [{x:30,y:20,w:105,h:75,val:cm[0][0],label:'True Negative',color:'#00d68f22',border:'#00d68f'},
+       {x:155,y:20,w:105,h:75,val:cm[0][1],label:'False Positive',color:'#ff475722',border:'#ff4757'},
+       {x:30,y:115,w:105,h:75,val:cm[1][0],label:'False Negative',color:'#ff475722',border:'#ff4757'},
+       {x:155,y:115,w:105,h:75,val:cm[1][1],label:'True Positive',color:'#00d68f22',border:'#00d68f'},
+      ].forEach(c => {
+        ctx.fillStyle=c.color;ctx.strokeStyle=c.border;ctx.lineWidth=1;
+        ctx.beginPath();ctx.roundRect(c.x,c.y,c.w,c.h,6);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#e8eaf2';ctx.font='500 18px IBM Plex Mono';ctx.textAlign='center';
+        ctx.fillText(c.val?.toLocaleString()??0,c.x+c.w/2,c.y+c.h/2+4);
+        ctx.fillStyle='#6b7394';ctx.font='9px IBM Plex Mono';
+        ctx.fillText(c.label,c.x+c.w/2,c.y+c.h-10);
+      });
+      ctx.fillStyle='#6b7394';ctx.font='10px IBM Plex Mono';ctx.textAlign='center';
+      ctx.fillText('PRED: NO FRAUD',82,14);ctx.fillText('PRED: FRAUD',207,14);
+    }
+  } catch(e) { setApiStatus(false); }
+}
+
+// ── Users (admin only) ────────────────────────
+async function loadUsers() {
+  $('usersGrid').innerHTML = '<div class="loading-overlay"><div class="spinner"></div>Loading…</div>';
+  try {
+    const data = await apiFetch('/api/auth/users');
+    $('usersCount').textContent = `${data.total} users`;
+    $('usersGrid').innerHTML = data.users.map(u => {
+      const initials = (u.full_name||u.username||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+      const isAdmin   = u.role === 'admin';
+      const isSelf    = currentUser && u.username === currentUser.username;
+      const joined    = u.created_at ? new Date(u.created_at).toLocaleDateString() : '—';
+      const lastSeen  = u.last_login  ? new Date(u.last_login).toLocaleString()    : 'Never';
+
+      return `<div class="user-card-item ${u.is_active ? '' : 'inactive'}">
+        <div class="uc-top">
+          <div class="uc-avatar ${isAdmin?'uc-admin':'uc-user'}">${initials}</div>
+          <div class="uc-info">
+            <div class="uc-name">${u.full_name || u.username}${isSelf ? ' <span style="color:var(--muted);font-weight:400">(you)</span>' : ''}</div>
+            <div class="uc-email">${u.email}</div>
+            <div class="uc-meta">Joined ${joined} · Last: ${lastSeen}</div>
+          </div>
+          <div class="uc-badges">
+            <span class="badge ${isAdmin?'b-admin':'b-user'}">${u.role.toUpperCase()}</span>
+            <span class="badge ${u.is_active?'b-active':'b-inactive'}">${u.is_active?'ACTIVE':'DISABLED'}</span>
+          </div>
+        </div>
+        <div class="uc-actions">
+          <button class="uc-btn" ${isSelf?'disabled title="You cannot change your own role"':''}
+            onclick="changeUserRole(${u.id}, '${isAdmin?'user':'admin'}', '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+            <i class="ti ti-${isAdmin?'arrow-down':'arrow-up'}"></i> ${isAdmin?'Demote to Analyst':'Promote to Admin'}
+          </button>
+          <button class="uc-btn ${u.is_active?'warn':'ok'}" ${isSelf?'disabled title="You cannot deactivate your own account"':''}
+            onclick="toggleUserStatus(${u.id}, ${!u.is_active}, '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+            <i class="ti ti-${u.is_active?'lock':'lock-open'}"></i> ${u.is_active?'Deactivate':'Activate'}
+          </button>
+          <button class="uc-btn danger" ${isSelf?'disabled title="You cannot delete your own account"':''}
+            onclick="confirmDeleteUser(${u.id}, '${(u.full_name||u.username).replace(/'/g,"\\'")}')">
+            <i class="ti ti-trash"></i> Delete
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    $('usersGrid').innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:12px;padding:20px">${e.message}</div>`;
+  }
+}
+
+async function toggleUserStatus(userId, makeActive, label) {
+  const verb = makeActive ? 'activate' : 'deactivate';
+  if (!confirm(`${makeActive ? 'Activate' : 'Deactivate'} ${label}?`)) return;
+  try {
+    await apiFetch(`/api/auth/users/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: makeActive }),
+    });
+    loadUsers();
+  } catch(e) {
+    alert(`Could not ${verb} user: ${e.message}`);
+  }
+}
+
+async function changeUserRole(userId, newRole, label) {
+  const verb = newRole === 'admin' ? 'promote' : 'demote';
+  if (!confirm(`${verb === 'promote' ? 'Promote' : 'Demote'} ${label} ${verb === 'promote' ? 'to Admin' : 'to Analyst'}?`)) return;
+  try {
+    await apiFetch(`/api/auth/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role: newRole }),
+    });
+    loadUsers();
+  } catch(e) {
+    alert(`Could not ${verb} user: ${e.message}`);
+  }
+}
+
+async function confirmDeleteUser(userId, label) {
+  if (!confirm(`Permanently delete ${label}? This cannot be undone.`)) return;
+  try {
+    await apiFetch(`/api/auth/users/${userId}`, { method: 'DELETE' });
+    loadUsers();
+  } catch(e) {
+    alert(`Could not delete user: ${e.message}`);
+  }
+}
+
+// ── Init ──────────────────────────────────────
+function initApp() {
+  loadDashboard();
+  setInterval(loadDashboard, 30000);
+}
+</script>
+</body>
+</html>

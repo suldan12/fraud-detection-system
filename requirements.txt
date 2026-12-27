@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+pymysql
+passlib[bcrypt]
+python-jose[cryptography]
+python-multipart
+pydantic[email]
+numpy  libaray
+joblib
+scikit-learn
+lightgbm
