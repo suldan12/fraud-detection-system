@@ -121,6 +121,7 @@ Railway backend variables (`MySQL` is the database service's name):
 The backend also needs a public domain.
 
 Vercel variable: `API_URL` = `https://<the backend's Railway domain>`.
+Production builds fail without it; preview builds succeed but cannot sign in.
 `vercel.json` builds only the static page; the Python backend does not run on Vercel.
 
 ---
