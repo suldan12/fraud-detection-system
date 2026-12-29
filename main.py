@@ -422,3 +422,17 @@ async def get_model_metrics(
         "all_models":         metrics.get("all_models", {}),
         "version":            "2.4.0",
     }
+if __name__ == "__main__":
+    import os
+    import uvicorn
+
+    # Railway automatically provides the PORT environment variable.
+    # Use 8000 only when running locally.
+    port = int(os.environ.get("PORT", 8000))
+
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=port,
+        reload=False
+    )
