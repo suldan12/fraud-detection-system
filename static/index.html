@@ -255,6 +255,212 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 .uc-btn.danger:hover{border-color:var(--red);color:var(--red)}
 .uc-btn:disabled{opacity:.35;cursor:not-allowed}
 .uc-btn:disabled:hover{border-color:var(--border2);color:var(--text)}
+
+/* =========================================
+   CREDITGUARD AI — MOBILE RESPONSIVENESS
+========================================= */
+
+html {
+    width: 100%;
+    overflow-x: hidden;
+}
+
+body {
+    width: 100%;
+    overflow-x: hidden;
+}
+
+.app,
+.main,
+.content {
+    min-width: 0;
+}
+
+/* Tablets */
+@media (max-width: 1024px) {
+    .metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .grid3,
+    .predict-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .content {
+        padding: 18px;
+    }
+}
+
+/* Mobile phones */
+@media (max-width: 768px) {
+
+    .app {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Sidebar becomes horizontal navigation */
+    .sidebar {
+        position: relative;
+        top: auto;
+        height: auto;
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid var(--border2);
+    }
+
+    .logo {
+        padding: 12px 16px;
+    }
+
+    .nav {
+        display: flex;
+        flex-direction: row;
+        gap: 6px;
+        padding: 8px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        white-space: nowrap;
+        scrollbar-width: thin;
+    }
+
+    .nav-section {
+        display: none;
+    }
+
+    .nav-item {
+        flex: 0 0 auto;
+        font-size: 11px;
+        padding: 10px;
+        margin: 0;
+    }
+
+    .sidebar-footer {
+        padding: 10px 14px;
+    }
+
+    .main {
+        width: 100%;
+        overflow: visible;
+    }
+
+    .topbar {
+        padding: 12px 14px;
+        gap: 10px;
+    }
+
+    .page-title {
+        font-size: 13px;
+    }
+
+    .page-sub {
+        font-size: 8px;
+    }
+
+    .topbar-right {
+        gap: 6px;
+    }
+
+    .content {
+        padding: 14px;
+    }
+
+    .metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .metric-card {
+        padding: 13px;
+        min-width: 0;
+    }
+
+    .metric-val {
+        font-size: 22px;
+    }
+
+    .grid2,
+    .grid3,
+    .predict-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .form-panel,
+    .result-panel {
+        padding: 16px;
+        min-width: 0;
+    }
+
+    .panel-body {
+        padding: 12px;
+        overflow-x: auto;
+    }
+
+    .tx-table {
+        min-width: 600px;
+    }
+
+    .users-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .auth-page {
+        align-items: flex-start;
+        overflow-y: auto;
+        padding: 16px;
+    }
+
+    .auth-card {
+        width: 100%;
+        max-width: 420px;
+        padding: 24px 18px;
+        margin: auto;
+    }
+
+    .auth-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Small phones */
+@media (max-width: 400px) {
+
+    .content {
+        padding: 10px;
+    }
+
+    .metrics-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .metric-val {
+        font-size: 20px;
+    }
+
+    .topbar {
+        padding: 10px;
+    }
+
+    .status-pill {
+        padding: 5px 7px;
+        font-size: 9px;
+    }
+
+    .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .auth-card {
+        padding: 20px 14px;
+    }
+}
+
 </style>
 </head>
 <body>
